@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The command line options of fartctl, in the form of
+ * src/daemon/fartd_opts.def (the key column is not used here). */
+OPT(s, "socket", "PATH", "",
+    "Control socket of fartd. The default is the environment variable "
+    "FARTCTL_SOCKET, else /run/fart/fartd.ctl if it exists, else "
+    "fartd-fart0.ctl in the current directory.")
+OPT(n, "name", "NAME", "",
+    "Connect to the station NAME through the socket fartd-NAME.ctl: "
+    "/run/fart/fartd-NAME.ctl of a system service if it exists, else "
+    "the one in the current directory.")
+OPT(r, "raw", "", "",
+    "Print the lines as fartd sends them, for scripts.")
+OPT(j, "json", "", "",
+    "Print one JSON object: an object per section and an array per table.")
+OPT(h, "help", "", "",
+    "Print the options and the commands and exit.")

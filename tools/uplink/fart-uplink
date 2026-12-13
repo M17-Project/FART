@@ -1,0 +1,106 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The IPv4 NAT of a FART station in nftables. fartd runs it as [net]
+# netfilter_cmd for [uplink] ipv4 = nat on a hotspot and for [lan] ipv4 =
+# nat on a client.
+#
+#   fart-uplink start   apply the NAT of the environment, replacing the
+#                       rules of an earlier start of the same station
+#   fart-uplink stop    remove the rules of the station
+#   fart-uplink show    print the rules of the station
+#
+# Environment, set by fartd (stop and show need FART_NAME only):
+#
+#   FART_NAME     [station] name. The rules are the table inet fart_NAME,
+#                 with every character other than a letter, a digit or _
+#                 replaced by _.
+#   FART_ROLE     hotspot or client, for the messages
+#   FART_IN_IF    inner interface: the radio of a hotspot, the wired
+#                 network of a client
+#   FART_OUT_IF   outer interface: the uplink of a hotspot, the radio of
+#                 a client
+#   FART_IPV4     nat, or routed or off (no NAT: start removes the rules)
+#   FART_NET4     inner IPv4 network (A.B.C.D/LEN) whose datagrams get
+#                 the address of FART_OUT_IF. Empty: every IPv4 datagram
+#                 that leaves through FART_OUT_IF. On a hotspot fartd
+#                 drops every datagram of a client whose source address
+#                 is not one of that client, so a source outside
+#                 FART_NET4 is from a static entry ([net] peer) of the
+#                 operator through a client and leaves without
+#                 translation.
+#
+# The table has only a NAT chain. It drops nothing and leaves IPv6 and
+# the input of the host alone, because the filtering is the job of the
+# administrator of the host. Each start replaces the table in one
+# transaction of nft, so a repeated start never doubles a rule, and stop
+# without a table is no error.
+#
+# Exit status: 0 done, 1 nft failed, 2 bad call or environment, 3 no nft
+# or no nf_tables in the kernel.
+set -u
+
+die() {
+    echo "fart-uplink: $2" >&2
+    exit "$1"
+}
+
+[ $# -eq 1 ] || die 2 "usage: fart-uplink start|stop|show"
+[ -n "${FART_NAME:-}" ] || die 2 "FART_NAME is not set"
+TABLE=fart_$(printf '%s' "$FART_NAME" | tr -c 'A-Za-z0-9_' '_')
+command -v nft >/dev/null 2>&1 || die 3 "nft not found (package nftables)"
+
+# An interface name goes into the rules in double quotes.
+check_if() {
+    case "$2" in
+    "" | *[!A-Za-z0-9_.:@-]*) die 2 "$1: bad interface name '$2'" ;;
+    esac
+}
+
+remove() {
+    printf 'add table inet %s\ndelete table inet %s\n' "$TABLE" "$TABLE" |
+        nft -f - || die 1 "nft could not remove table inet $TABLE"
+}
+
+case "$1" in
+start)
+    nft list tables >/dev/null 2>&1 ||
+        die 3 "nft list tables failed: no nf_tables in the kernel, or no CAP_NET_ADMIN"
+    if [ "${FART_IPV4:-}" != nat ]; then
+        remove
+        exit 0
+    fi
+    check_if FART_IN_IF "${FART_IN_IF:-}"
+    check_if FART_OUT_IF "${FART_OUT_IF:-}"
+    match="meta nfproto ipv4"
+    if [ -n "${FART_NET4:-}" ]; then
+        case "$FART_NET4" in
+        *[!0-9./]* | */*/*) die 2 "FART_NET4: bad network '$FART_NET4'" ;;
+        */*) ;;
+        *) die 2 "FART_NET4: '$FART_NET4' has no prefix length" ;;
+        esac
+        match="ip saddr $FART_NET4"
+    fi
+    nft -f - <<EOF || die 1 "nft could not load table inet $TABLE"
+# FART station $FART_NAME (${FART_ROLE:-?}): IPv4 NAT from $FART_IN_IF to $FART_OUT_IF
+add table inet $TABLE
+delete table inet $TABLE
+table inet $TABLE {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "$FART_OUT_IF" $match masquerade
+    }
+}
+EOF
+    ;;
+stop)
+    remove
+    ;;
+show)
+    nft list table inet "$TABLE" 2>/dev/null ||
+        echo "no rules of the station $FART_NAME (table inet $TABLE)"
+    ;;
+*)
+    die 2 "usage: fart-uplink start|stop|show"
+    ;;
+esac

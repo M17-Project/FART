@@ -1,0 +1,5 @@
+foreach(tool channeld sim fartctl phytest keygen iqdecode radio uplink fe)
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${tool}/CMakeLists.txt)
+    add_subdirectory(${tool})
+  endif()
+endforeach()

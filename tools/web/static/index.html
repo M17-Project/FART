@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FART</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="LinHTField6x12.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#status" aria-label="FART, status">
+    <img class="on-light" src="brand/fart-logo.svg" alt="FART" width="120" height="43">
+    <img class="on-dark" src="brand/fart-logo-dark.svg" alt="FART" width="120" height="43">
+  </a>
+  <div class="ident">
+    <span id="h-call" class="call" data-tip="Callsign of this station ([station] callsign of fartd.ini).">--</span>
+    <span id="h-host" class="dim">--</span>
+  </div>
+  <div class="glance" id="glance">
+    <button class="chip" data-go="status" data-tip="Whether fartd answers on its control socket, and the state of its systemd service."><span class="k">FARTD</span><span class="v" id="g-fartd">--</span></button>
+    <button class="chip" data-go="status" data-tip="Carrier frequency of the channel and the PHY profile in use."><span class="k">CARRIER</span><span class="v" id="g-freq">--</span></button>
+    <button class="chip" data-go="status" data-tip="The transmitter: OFF (operator switch off), ON (may send), ON AIR (a burst now) or INHIBITED with the reason."><span class="k">TX</span><span class="v" id="g-tx">--</span></button>
+    <button class="chip" data-go="waterfall" data-tip="Busy channel detector: CLEAR, BUSY (a signal that is not FART, the station waits), WAIT (first 3 s) or ASLEEP."><span class="k">CHANNEL</span><span class="v" id="g-busy">--</span></button>
+    <button class="chip" data-go="status" data-tip="Role of the station (peer, client, hotspot) and its forwarding between radio0 and the LAN."><span class="k">ROLE</span><span class="v" id="g-role">--</span></button>
+    <button class="chip" data-go="stations" data-tip="Stations heard within the neighbour timeout, and the best SNR among them."><span class="k">HEARD</span><span class="v" id="g-heard">--</span></button>
+  </div>
+  <div class="tools">
+    <button class="icon-btn" id="b-size" data-tip="Text size: normal (12 px pixel font) or large (24 px).">Aa</button>
+    <button class="icon-btn" id="b-theme" data-tip="Colours: dark (the LinHT display) or light.">DARK</button>
+    <a class="icon-btn" href="#help" data-tip="Help: what the values mean and what the buttons do." style="text-decoration:none">?</a>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <a href="#status" data-p="status">Status</a>
+  <a href="#waterfall" data-p="waterfall">Waterfall</a>
+  <a href="#stations" data-p="stations">Stations</a>
+  <a href="#settings" data-p="settings">Settings</a>
+  <a href="#tests" data-p="tests">Tests</a>
+  <a href="#log" data-p="log">Log</a>
+  <span class="spacer"></span>
+  <a href="#help" data-p="help">Help</a>
+</nav>
+
+<div class="banner" id="banner"><div id="restart-msg"></div></div>
+
+<main>
+<!-- ================================================================ STATUS -->
+<section id="p-status">
+  <div class="down" id="down" hidden>
+    <img class="nib l" src="nibble/wait-light.svg" alt="">
+    <img class="nib d" src="nibble/wait-dark.svg" alt="">
+    <div class="txt">
+      <div class="big bad">FARTD DOES NOT ANSWER</div>
+      <p class="why" id="down-why">--</p>
+      <div class="btns">
+        <button class="b go" data-svc="start">Start fartd</button>
+        <button class="b ghost" data-svc="restart">Restart</button>
+        <a class="b ghost" href="#log">Read the journal</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <article class="card" id="c-tx">
+      <header><h2>Transmitter</h2><a class="more" href="#help-tx">help</a></header>
+      <div class="body">
+        <div class="state-line"><span class="state-word" id="tx-word">--</span><span id="tx-last" class="dim"></span></div>
+        <p class="why" id="tx-why"></p>
+        <div class="btns">
+          <button class="b go" id="tx-on" data-tip="Switch the transmitter on. fartd then sends HELLO frames and data whenever the channel is clear.">TX on</button>
+          <button class="b stop" id="tx-off" data-tip="Switch the transmitter off. The station still receives everything.">TX off</button>
+        </div>
+      </div>
+      <div class="body">
+        <dl class="kv">
+          <dt data-f="txpower.name">Power level</dt>
+          <dd><select id="txp" aria-label="TX power level"></select></dd>
+          <dt data-f="txpower.dbm">On the antenna</dt><dd id="txp-dbm">--</dd>
+          <dt id="pa-lbl" data-tip="The PA lock allows the levels with the external power amplifier. This page only shows it, because it is opened on the station itself and never from here.">PA lock</dt>
+          <dd id="pa-lock">--</dd>
+          <dt data-f="status.txdc_state">TX DC cal</dt><dd id="txdc">--</dd>
+          <dt data-tip="CPU temperature and the limit above which fartd inhibits the transmitter ([safety] max_cpu_temp_c).">CPU</dt><dd id="cpu">--</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="card" id="c-busy">
+      <header><h2>Channel</h2><a class="more" href="#waterfall">waterfall</a></header>
+      <div class="body">
+        <div class="state-line"><span class="state-word" id="busy-word">--</span><span id="busy-since" class="dim"></span></div>
+        <p class="why" id="busy-why"></p>
+        <dl class="kv">
+          <dt data-f="busy.share_pct">Foreign signals</dt>
+          <dd><div class="meter"><div class="bar" id="busy-share"></div><span id="busy-share-v">--</span></div></dd>
+          <dt data-f="busy.fart_pct">FART frames</dt>
+          <dd><div class="meter"><div class="bar" id="busy-fart"></div><span id="busy-fart-v">--</span></div></dd>
+          <dt data-f="busy.carrier_db">Carrier test</dt><dd id="busy-car">--</dd>
+          <dt data-f="busy.floor_dbfs">Noise floor</dt><dd id="busy-floor">--</dd>
+          <dt data-f="busy.peak_dbfs">Strongest</dt><dd id="busy-peak">--</dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="card" id="c-radio">
+      <header><h2>Radio</h2><a class="more" href="#settings">settings</a></header>
+      <div class="body">
+        <div class="huge val" id="r-freq" data-f="status.rf_center_hz">--</div>
+        <div id="r-corr" class="dim"></div>
+        <dl class="kv">
+          <dt data-f="status.phy_profile">Profile</dt><dd id="r-prof">--</dd>
+          <dt data-f="status.occupied_bw_hz">Bandwidth</dt><dd id="r-bw">--</dd>
+          <dt data-f="rx.state">Receiver</dt><dd id="r-rx">--</dd>
+          <dt data-f="status.backend">Backend</dt><dd id="r-backend">--</dd>
+          <dt class="g-gain" data-tip="Receive gains of the SX1255 now. A change here acts at once and lasts until fartd restarts, so use Settings to keep it.">RX gain</dt>
+          <dd class="g-gain">LNA <select id="lna" aria-label="LNA gain"></select> PGA <select id="pga" aria-label="PGA gain"></select> dB</dd>
+          <dt class="g-att" data-tip="Gain reduction by the two receive attenuators of the RF path, split evenly between them. It acts at once and lasts until fartd restarts.">RX atten</dt>
+          <dd class="g-att"><select id="att" aria-label="RX attenuation"></select> dB <span id="att-v" class="dim"></span></dd>
+        </dl>
+      </div>
+    </article>
+
+    <article class="card" id="c-net">
+      <header><h2>Role and forwarding</h2><a class="more" href="#help-fwd">help</a></header>
+      <div class="body">
+        <div class="state-line"><span class="state-word val" id="n-role">--</span><span id="n-role-sub" class="dim"></span></div>
+        <p class="why" id="n-why"></p>
+        <dl class="kv" id="n-kv"></dl>
+        <pre class="diagram" id="n-diagram"></pre>
+      </div>
+    </article>
+
+    <article class="card wide" id="c-nbr">
+      <header><h2>Heard</h2><span class="dim" id="nb-count"></span><a class="more" href="#stations">all stations and keys</a></header>
+      <div class="body">
+        <div class="nlist" id="nlist"></div>
+        <div class="empty" id="nb-empty" hidden>
+          <img class="nib l" src="nibble/search-light.svg" alt="">
+          <img class="nib d" src="nibble/search-dark.svg" alt="">
+          <p class="why">No station heard yet. Neighbours appear here when their HELLO or BEACON frames arrive with a good CRC. Check that both stations use the same carrier and profile, and look at the waterfall for their bursts.</p>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" id="c-sta">
+      <header><h2>Station</h2></header>
+      <div class="body">
+        <dl class="kv">
+          <dt data-f="status.callsign">Callsign</dt><dd id="st-call" class="val">--</dd>
+          <dt data-f="status.address">Node address</dt><dd id="st-addr">--</dd>
+          <dt data-f="status.ipv4">radio0</dt><dd id="st-ip">--</dd>
+          <dt data-f="auth.fp">Station key</dt><dd id="st-fp" class="val">--</dd>
+          <dt data-f="auth.mode">Signed links</dt><dd id="st-auth">--</dd>
+          <dt data-f="status.time_s">fartd runs</dt><dd id="st-up">--</dd>
+          <dt data-tip="State of the systemd unit of fartd.">Service</dt><dd id="st-svc">--</dd>
+        </dl>
+        <div class="btns">
+          <button class="b ghost small" data-svc="restart" data-tip="Restart fartd. The station is off the air for a few seconds.">Restart</button>
+          <button class="b ghost small" data-svc="stop" data-tip="Stop fartd. The station neither sends nor receives until it starts again.">Stop</button>
+          <button class="b ghost small" data-svc="start">Start</button>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ================================================================ WATERFALL -->
+<section id="p-waterfall">
+  <div class="cols-2 wf-layout">
+    <article class="card">
+      <header><h2>Waterfall</h2>
+        <label class="check dim" data-tip="Peak: the highest power of each bin within 250 ms, which shows short bursts. Mean: the average, which shows steady signals."><select id="wf-mode"><option value="max">peak</option><option value="avg">mean</option></select></label>
+        <button class="b ghost small" id="wf-pause">Pause</button>
+      </header>
+      <div class="body">
+        <div class="wf-head">
+          <span><span class="dim">centre</span> <span class="val" id="wf-c">--</span></span>
+          <span><span class="dim">span</span> <span class="val" id="wf-span">--</span></span>
+          <span><span class="dim">floor</span> <span class="val" id="wf-f">--</span></span>
+          <span><span class="dim">peak</span> <span class="val" id="wf-p">--</span></span>
+          <span id="wf-clip" class="fill-bad" hidden data-tip="A sample of the row came within 1 dB of the full scale of the receiver: lower the RX gain or add attenuation.">CLIP</span>
+          <span id="wf-state" class="dim"></span>
+        </div>
+        <div class="wf-box">
+          <div class="wf-axis" id="wf-axis"></div>
+          <div class="wf-frame" id="wf-frame">
+            <canvas id="wf" width="256" height="240"></canvas>
+            <div class="wf-chan" id="wf-chan" data-tip="Occupied bandwidth of the profile in use."></div>
+            <div class="wf-cursor" id="wf-cursor"></div>
+            <div class="wf-read" id="wf-read"></div>
+            <div class="wf-time" style="top:2px">now</div>
+            <div class="wf-time" style="bottom:2px" id="wf-old">-60 s</div>
+          </div>
+          <div class="legend" id="wf-legend"></div>
+        </div>
+      </div>
+    </article>
+    <div style="display:grid; gap:var(--gap)">
+      <article class="card">
+        <header><h2>Channel</h2></header>
+        <div class="body">
+          <div class="state-line"><span class="state-word" id="wb-word">--</span></div>
+          <p class="why" id="wb-why"></p>
+          <dl class="kv">
+            <dt data-f="busy.share_pct">Foreign</dt><dd id="wb-share">--</dd>
+            <dt data-f="busy.carrier_db">Carrier</dt><dd id="wb-car">--</dd>
+            <dt data-f="busy.carrier_hz">at</dt><dd id="wb-carhz">--</dd>
+            <dt data-f="busy.changes">Changes</dt><dd id="wb-chg">--</dd>
+          </dl>
+        </div>
+      </article>
+      <article class="card">
+        <header><h2>I/Q recording</h2><a class="more" href="#log">files</a></header>
+        <div class="body">
+          <div id="rec-state" class="big">--</div>
+          <p class="why">Records the received samples as SigMF files (16 bit I/Q and a JSON description with the frequency, the profile and the gains) until STOP or until the budget is used up. Download them from the log page.</p>
+          <dl class="kv">
+            <dt data-f="rec.used_mb">Used</dt><dd id="rec-used">--</dd>
+            <dt data-f="rec.left_s">Time left</dt><dd id="rec-left">--</dd>
+          </dl>
+          <div class="btns">
+            <input id="rec-label" size="12" maxlength="32" placeholder="label" pattern="[0-9A-Za-z_-]*" aria-label="Label of the recording">
+            <button class="b go" id="rec-start">Rec</button>
+            <button class="b stop" id="rec-stop">Stop</button>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ STATIONS -->
+<section id="p-stations">
+  <div class="grid" style="grid-template-columns: 1fr">
+    <article class="card cards-m">
+      <header><h2>Neighbours</h2><span class="dim" id="t-nbr-n"></span></header>
+      <div class="body tbl-wrap"><table class="t" id="t-nbr"></table>
+        <div class="empty" id="t-nbr-empty" hidden>
+          <img class="nib l" src="nibble/search-light.svg" alt="">
+          <img class="nib d" src="nibble/search-dark.svg" alt="">
+          <p class="why">No station heard yet.</p>
+        </div>
+      </div>
+    </article>
+    <article class="card cards-m" id="c-refused">
+      <header><h2>Refused or unconfirmed</h2><span class="dim" id="t-str-n"></span></header>
+      <div class="body">
+        <p class="why" style="margin-top:0">These are the stations whose frames the signed-links policy keeps out, or whose key nobody has confirmed here. A closed hotspot lets such a station join only after you trust its key.</p>
+        <div class="tbl-wrap"><table class="t" id="t-str"></table></div>
+      </div>
+    </article>
+    <article class="card cards-m" id="c-nets" hidden>
+      <header><h2>Networks heard</h2></header>
+      <div class="body tbl-wrap"><table class="t" id="t-nets"></table></div>
+    </article>
+    <article class="card cards-m" id="c-clients" hidden>
+      <header><h2>Clients of this hotspot</h2></header>
+      <div class="body tbl-wrap"><table class="t" id="t-clients"></table></div>
+    </article>
+    <article class="card cards-m">
+      <header><h2>Keys</h2><span class="dim" id="t-keys-n"></span><a class="more" href="#help-keys">help</a></header>
+      <div class="body">
+        <p class="why" style="margin-top:0">Trust a key only after you have compared its fingerprint with its operator over another channel: in person, by phone or any other way that does not go through this radio link. The fingerprint of this station is <span class="fp" id="own-fp" style="font-size:12px">--</span>.</p>
+        <div class="tbl-wrap"><table class="t" id="t-keys"></table></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ================================================================ SETTINGS -->
+<section id="p-settings">
+  <form id="f-set" class="form" autocomplete="off" novalidate>
+  <div class="grid" style="grid-template-columns: 1fr">
+    <article class="card">
+      <header><h2>Station</h2></header>
+      <div class="body">
+        <div class="row" data-k="callsign">
+          <label for="s-callsign">Callsign</label>
+          <div class="ctl"><input type="text" id="s-callsign" name="callsign" maxlength="12" spellcheck="false" autocapitalize="characters"></div>
+          <p class="help">Your callsign, which fartd sends in its HELLO and LEAVE frames and which the roles client and hotspot need. An SSID such as -4 may follow, so that two stations of one operator differ. With an automatic node address the address follows from the callsign.</p>
+        </div>
+        <div class="row" data-k="auth_mode">
+          <label for="s-auth">Signed links</label>
+          <div class="ctl"><select id="s-auth" name="auth_mode">
+            <option value="off">off: check nobody</option>
+            <option value="verify-if-known">open: mark known keys</option>
+            <option value="require">known only: refuse the rest</option></select></div>
+          <p class="help">How fartd treats the keys of other stations. With off it checks nobody. With open every station gets a link and a confirmed key is shown as verified. With known only, only stations whose key you trusted become neighbours.</p>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <header><h2>Radio</h2></header>
+      <div class="body">
+        <div class="row" data-k="center_hz">
+          <label for="s-freq">Carrier</label>
+          <div class="ctl"><input type="text" class="num" id="s-freq" inputmode="decimal" spellcheck="false"> MHz</div>
+          <p class="help" id="s-freq-help">Centre of the channel, which must be the same at both stations of a link.</p>
+        </div>
+        <div class="row" data-k="freq_corr_hz">
+          <label for="s-corr">Correction</label>
+          <div class="ctl"><input type="text" class="num" id="s-corr" inputmode="numeric" spellcheck="false"> Hz</div>
+          <p class="help">Frequency error of this radio, added to the carrier. When the other stations show a CFO of +200 Hz for this station, set -200 here.</p>
+        </div>
+        <div class="row" data-k="profile_mode">
+          <label for="s-pmode">Profile choice</label>
+          <div class="ctl"><select id="s-pmode"><option value="adaptive">adaptive</option><option value="fixed">fixed</option></select></div>
+          <p class="help">With adaptive the station starts on the profile below and sends to each neighbour on the fastest profile of its rate group (P2 to P6 at 25 kHz, P7 to P13 at 110 kHz) that still works on the link. The Stations page shows the profile in use towards each neighbour. With fixed every frame goes on the one profile that you choose.</p>
+        </div>
+        <div class="row" data-k="profile" id="row-prof">
+          <label for="s-prof">Profile</label>
+          <div class="ctl"><select id="s-prof"></select></div>
+          <p class="help">The PHY profile sets the modulation, the bandwidth and the code rate, and both stations of a link need the same one. The 25 kHz profiles carry fewer bit/s but reach farther.</p>
+        </div>
+        <div class="row" data-k="lna" id="row-gains">
+          <span class="lbl">RX gains</span>
+          <div class="ctl inline">LNA <select id="s-lna"></select> PGA <select id="s-pga"></select> dB</div>
+          <p class="help">Receive gains of the SX1255 at the start of fartd. Lower them only when a strong station overloads the receiver, which the waterfall shows as CLIP.</p>
+        </div>
+        <div class="row" data-k="tx_at_start">
+          <span class="lbl">TX at start</span>
+          <div class="ctl"><label class="check"><input type="checkbox" id="s-txstart"> on when fartd starts</label></div>
+          <p class="help">With this on, the transmitter switch is on as soon as fartd starts, also after a power cut. Leave it off unless the station runs unattended and your licence allows that.</p>
+        </div>
+        <div class="row" id="row-pa">
+          <span class="lbl">PA lock</span>
+          <div class="ctl"><span id="s-pa">--</span></div>
+          <p class="help">This page only shows the PA lock and never changes it, because the lock is opened on the station itself by someone who stands next to the antenna.</p>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <header><h2>Role</h2><a class="more" href="#help-roles">help</a></header>
+      <div class="body">
+        <div class="roles" id="s-roles">
+          <label data-r="peer"><input type="radio" name="role" value="peer"><span class="r">PEER</span>
+            <span class="d">Links with other peers, and each pair of peers exchanges data directly. This is the role after the installation.</span></label>
+          <label data-r="client"><input type="radio" name="role" value="client"><span class="r">CLIENT</span>
+            <span class="d">Joins the network of a hotspot and gets its addresses from it.</span></label>
+          <label data-r="hotspot"><input type="radio" name="role" value="hotspot"><span class="r">HOTSPOT</span>
+            <span class="d">Runs a network: sends BEACON frames, lets clients join and gives them addresses.</span></label>
+        </div>
+        <div class="row r-hot" data-k="network_name">
+          <label for="s-netname">Network name</label>
+          <div class="ctl"><input type="text" id="s-netname" maxlength="32" spellcheck="false"></div>
+          <p class="help">The name that the clients see in the BEACON: up to 32 letters, digits and _ . -.</p>
+        </div>
+        <div class="row r-hot" data-k="open">
+          <label for="s-open">Network</label>
+          <div class="ctl"><select id="s-open"><option value="false">closed</option><option value="true">open</option></select></div>
+          <p class="help">Closed lets in only stations whose key is trusted here. Open lets in any station with a callsign.</p>
+        </div>
+        <div class="row r-hot" data-k="beacon_mode">
+          <label for="s-beacon">Beacon</label>
+          <div class="ctl"><select id="s-beacon"><option>silent</option><option>silent-id</option><option>periodic</option></select></div>
+          <p class="help">silent sends a BEACON only when a client asks for one. silent-id adds an identification BEACON every 10 min. periodic sends them all the time.</p>
+        </div>
+        <div class="row r-cli" data-k="network">
+          <label for="s-network">Join network</label>
+          <div class="ctl"><input type="text" id="s-network" list="nets-heard" maxlength="32" spellcheck="false"><datalist id="nets-heard"></datalist></div>
+          <p class="help">any joins the best network heard: a hotspot whose key is trusted here first, then the one with the highest SNR. A name joins only that network.</p>
+        </div>
+      </div>
+    </article>
+
+    <article class="card" id="c-fwd">
+      <header><h2>Forwarding between radio0 and the LAN</h2><a class="more" href="#help-fwd">help</a></header>
+      <div class="body">
+        <p class="why" id="fwd-intro" style="margin-top:0"></p>
+        <div class="row" data-k="forward_if" id="row-fwd-if">
+          <label for="s-fwdif">Interface</label>
+          <div class="ctl"><select id="s-fwdif"></select></div>
+          <p class="help" id="fwd-if-help">The network of this host that radio0 is connected with. Off forwards nothing.</p>
+        </div>
+        <div class="row r-hot" data-k="forward_mode" id="row-fwd-mode">
+          <span class="lbl">IPv4</span>
+          <div class="ctl" style="flex-direction:column; align-items:flex-start">
+            <label class="check"><input type="radio" name="fwdmode" value="routed"> routed</label>
+            <label class="check"><input type="radio" name="fwdmode" value="nat"> NAT</label>
+          </div>
+          <p class="help" id="fwd-mode-help"></p>
+        </div>
+        <pre class="diagram" id="fwd-diagram"></pre>
+      </div>
+    </article>
+  </div>
+  <div class="savebar" id="savebar">
+    <span class="msg" id="save-msg">No changes.</span>
+    <button type="button" class="b ghost" id="s-undo">Undo</button>
+    <button type="submit" class="b go" id="s-save">Save and restart fartd</button>
+  </div>
+  </form>
+</section>
+
+<!-- ================================================================ TESTS -->
+<section id="p-tests">
+  <div class="grid">
+    <article class="card">
+      <header><h2>Ping over radio0</h2></header>
+      <div class="body">
+        <p class="why" style="margin-top:0">Sends ICMP echo requests through radio0, so each one is a frame on the air and needs the transmitter on.</p>
+        <div class="btns">
+          <select id="ping-to" aria-label="Station"></select>
+          <input id="ping-addr" size="16" placeholder="10.73.x.y" aria-label="Address" spellcheck="false">
+          <label class="dim">count <input id="ping-n" size="3" value="5" inputmode="numeric"></label>
+          <button class="b" id="ping-go">Ping</button>
+        </div>
+        <pre class="out" id="ping-out"></pre>
+      </div>
+    </article>
+    <article class="card">
+      <header><h2>Traffic generator</h2></header>
+      <div class="body">
+        <p class="why" style="margin-top:0">Sends test packets to a neighbour, which checks every byte. With echo the neighbour sends each one back, which gives the round-trip time. It keeps the channel busy for as long as it runs.</p>
+        <div class="btns">
+          <select id="tr-to" aria-label="Neighbour"></select>
+          <label class="dim">rate <input id="tr-rate" size="3" value="2" inputmode="numeric"> /s</label>
+          <label class="dim">size <input id="tr-size" size="4" value="200" inputmode="numeric"> B</label>
+          <label class="dim">count <input id="tr-count" size="4" value="100" inputmode="numeric"></label>
+          <label class="check dim"><input type="checkbox" id="tr-echo"> echo</label>
+        </div>
+        <div class="btns">
+          <button class="b go" id="tr-go">Start</button>
+          <button class="b stop" id="tr-stop">Stop</button>
+        </div>
+        <dl class="kv" id="t-test"></dl>
+      </div>
+    </article>
+    <article class="card">
+      <header><h2>Read a command</h2></header>
+      <div class="body">
+        <p class="why" style="margin-top:0">The raw answer of fartd to one of its reading commands, as <code>fartctl --raw</code> prints it. These commands change nothing. Hold the pointer over a line to see what the field means.</p>
+        <div class="btns">
+          <select id="raw-cmd" aria-label="Command"></select>
+          <button class="b" id="raw-go">Read</button>
+        </div>
+        <pre class="out" id="raw-out"></pre>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ================================================================ LOG -->
+<section id="p-log">
+  <div class="grid" style="grid-template-columns: 1fr">
+    <article class="card">
+      <header><h2 id="log-title">Journal of fartd</h2></header>
+      <div class="body">
+        <div class="btns" style="margin-top:0">
+          <select id="log-src" aria-label="What to show">
+            <option value="journal">journal of fartd</option>
+            <option value="fartd.ini">fartd.ini</option>
+            <option value="radio.ini">radio.ini</option>
+            <option value="role.ini">role.ini</option>
+            <option value="role-hotspot.ini">role-hotspot.ini</option>
+            <option value="role-client.ini">role-client.ini</option>
+          </select>
+          <select id="log-n" aria-label="Lines"><option>100</option><option selected>300</option><option>1000</option></select>
+          <input id="log-grep" size="16" placeholder="filter" aria-label="Filter" spellcheck="false">
+          <label class="check dim"><input type="checkbox" id="log-auto"> follow</label>
+          <button class="b" id="log-go">Refresh</button>
+        </div>
+        <pre class="out" id="log-out" style="max-height:70vh"></pre>
+      </div>
+    </article>
+    <article class="card cards-m">
+      <header><h2>I/Q recordings</h2><span class="dim" id="rec-dir"></span></header>
+      <div class="body tbl-wrap"><table class="t" id="t-rec"></table></div>
+    </article>
+  </div>
+</section>
+
+<!-- ================================================================ HELP -->
+<section id="p-help">
+  <div class="help-page">
+    <nav class="toc" id="toc">
+      <a href="#help-page">This page</a>
+      <a href="#help-glance">At a glance</a>
+      <a href="#help-tx">Transmitter</a>
+      <a href="#help-power">TX power and PA lock</a>
+      <a href="#help-busy">Busy channel</a>
+      <a href="#help-wf">Waterfall</a>
+      <a href="#help-signal">Signal values</a>
+      <a href="#help-roles">Roles</a>
+      <a href="#help-fwd">Forwarding</a>
+      <a href="#help-keys">Keys and signed links</a>
+      <a href="#help-set">Settings and restart</a>
+      <a href="#help-sec">Security</a>
+      <a href="#help-fields">Field reference</a>
+    </nav>
+    <div class="prose" id="help-text">
+      <div class="intro">
+        <img class="nib l" src="nibble/hello-light.svg" alt="Mr. Nibble, the FART mascot, waves">
+        <img class="nib d" src="nibble/hello-dark.svg" alt="Mr. Nibble, the FART mascot, waves">
+        <div>
+          <h2 id="help-page" style="margin-top:0">This page</h2>
+          <p>fart-web is the web interface of a FART station (Fast Amateur Radio Transport). Once per second it reads the state of fartd, the program that runs the radio link, through its control socket, and shows it here. The page sends nothing over the radio by itself: the transmitter goes on only with TX ON, and fartd then sends its frames whenever it has traffic and the channel is clear.</p>
+        </div>
+      </div>
+      <p>The colours have the same meaning everywhere, as on the display of the LinHT: the main text colour (white in the dark theme) is what you must read, grey is a label or something that is off, cyan is a measured or set value, green is good, amber asks for attention and red is a failure or a danger. A value that is not known is shown as <span class="px">--</span>. A label with a dotted line explains itself when you hold the pointer over it or tap it.</p>
+
+      <h2 id="help-glance">At a glance</h2>
+      <p>The row of boxes at the top is on every page and answers the first questions about the station:</p>
+      <table>
+        <tr><td class="px">FARTD</td><td>RUNNING when fartd answers on its control socket, DOWN when it does not. The state of its systemd service follows when it is not active.</td></tr>
+        <tr><td class="px">CARRIER</td><td>The carrier frequency in MHz and the PHY profile in use (P1 to P13).</td></tr>
+        <tr><td class="px">TX</td><td>The transmitter: OFF, ON, ON AIR during a burst, or INHIBITED with the reason. ON with WAIT means that the transmitter is on, but the channel is busy.</td></tr>
+        <tr><td class="px">CHANNEL</td><td>The busy channel detector: CLEAR, BUSY, WAIT during its first 3 s, or ASLEEP while the receiver sleeps.</td></tr>
+        <tr><td class="px">ROLE</td><td>Peer, client or hotspot, and the state of the forwarding to the LAN when there is one.</td></tr>
+        <tr><td class="px">HEARD</td><td>The number of neighbours and the best SNR among them.</td></tr>
+      </table>
+
+      <h2 id="help-tx">Transmitter</h2>
+      <p>The transmitter has an operator switch, TX ON and TX OFF. With the switch off the station receives and decodes everything but sends nothing, which is the state after the installation. With the switch on, fartd sends its HELLO frames and the data of the station, and only while the channel is clear. Even with the switch on, fartd holds the transmitter off while one of these inhibits applies:</p>
+      <table>
+        <tr><th>Reason</th><th>Meaning</th></tr>
+        <tr><td class="px">operator</td><td>The operator switch is off (TX OFF, or [safety] tx_enable = no at the start).</td></tr>
+        <tr><td class="px">temp</td><td>The CPU is hotter than [safety] max_cpu_temp_c. The transmitter comes back when it cools down, so give the station shade and air, or a lower power level.</td></tr>
+        <tr><td class="px">idle</td><td>No local traffic for [safety] idle_tx_timeout_s, a guard for unattended stations.</td></tr>
+        <tr><td class="px">scan</td><td>The receiver looks at another frequency (fartctl scan), so the station must not send.</td></tr>
+      </table>
+      <p>A client that gets TX OFF first sends its LEAVE frames, so that its hotspot ends the lease at once, and the page shows LEAVING while it does so, which takes at most 3 s.</p>
+
+      <h2 id="help-power">TX power and the PA lock</h2>
+      <p>The power levels come from [txpower] levels of fartd.ini, and fartd keeps the level you choose in its level file for the next start. A level whose name ends with * has an estimated power, taken from the datasheet of the transceiver and not measured on a dummy load. A level marked PA switches on an external power amplifier, which only some radios have, and it is usable only when the PA lock is open, the level is calibrated and its drive is within [txpower] pa_max_drive_db. The page asks whether the antenna is attached before it selects such a level.</p>
+      <p>The PA lock ([txpower] pa_allow) is shown here but never changed, because opening it is a deliberate act of someone who stands next to the antenna. On the LinHT it is the row PA lock of SET in the field UI. A radio without a PA has no PA levels, and the page then does not show the lock at all.</p>
+      <p>TX DC calibration measures the leakage of the local oscillator of each level through the loop-back inside the transceiver, with the PA off, and fartd corrects it before the level sends. It runs by itself before the first burst of a level, and the Tests page can run it for all levels.</p>
+
+      <h2 id="help-busy">Busy channel</h2>
+      <p>FART never transmits while it detects a foreign signal on the channel, and it has no time after which it would send anyway, because the band is shared and another station must not be disturbed. With the default settings fartd reports the channel as busy when signals that are not FART frames held at least 20 % of the last 10 s, or when a steady signal of a few kHz sits in the channel (the carrier test). It reports the channel as clear again below 10 %. FART frames that it decodes never count, also those of another network.</p>
+      <p>The detector has no verdict during the first 3 s after a start, a retune or a change of the gains, which the page shows as WAIT, and a sleeping receiver has no busy state at all. On a channel that stays busy, look for a quiet frequency on the waterfall.</p>
+
+      <h2 id="help-wf">Waterfall</h2>
+      <p>The waterfall shows the spectrum of the received samples, one row every 250 ms with the newest at the top, in 256 bins across the sample rate of the profile. The colours are those of the LinHT display, from black for the noise through dark blue, blue, cyan, green, amber and red to white for the strongest signal. The scale follows the signal, so the noise sits in the two darkest colours and each colour covers 3 to 7 dB, as the legend below shows in dBFS. The dashed lines mark the occupied bandwidth of the profile, and a FART burst fills the space between them.</p>
+      <p>Levels on this page are in dBFS, relative to the full scale of the receiver, and they are not calibrated to dBm. CLIP means that a sample came within 1 dB of the full scale: the receiver is overloaded, so lower the RX gain or add attenuation. While the waterfall is open, fartd keeps the receiver awake, which costs power on a battery station.</p>
+
+      <h2 id="help-signal">Signal values</h2>
+      <table>
+        <tr><td class="px">RSSI</td><td>Received power of the last good frame of a station, signal plus noise, in dBFS.</td></tr>
+        <tr><td class="px">SNR</td><td>Signal to noise ratio of that frame in dB, estimated by the PHY in the symbol-rate bandwidth (Es/N0). The bar is amber below 8 dB and red below 3 dB.</td></tr>
+        <tr><td class="px">CFO</td><td>Carrier frequency offset: the received carrier minus the nominal one, in Hz. A large offset of every station means that the correction of this radio is off.</td></tr>
+        <tr><td class="px">Heard</td><td>Time since the last frame of the station with a good CRC. A station that is not heard for the neighbour timeout leaves the list.</td></tr>
+        <tr><td class="px">BER</td><td>Bit error rate of the frames received from the station, before the error correction.</td></tr>
+      </table>
+
+      <h2 id="help-roles">Roles</h2>
+      <p>A station of FART has one of three roles, and it exchanges data only with the stations of its own kind of network, so a peer does not talk to a client. The roles client and hotspot need a callsign.</p>
+      <table>
+        <tr><td class="px">peer</td><td>Links with other peers, each pair directly. This is the role after the installation, and the one for a point-to-point link.</td></tr>
+        <tr><td class="px">client</td><td>Joins the network of a hotspot, gets its addresses from it and exchanges data with the hotspot and with the other clients of the network.</td></tr>
+        <tr><td class="px">hotspot</td><td>Runs a network: it sends BEACON frames, answers the JOIN requests, gives the clients their leases and exchanges data only with them. A closed hotspot lets in only stations whose key is trusted here.</td></tr>
+      </table>
+
+      <h2 id="help-fwd">Forwarding between radio0 and the LAN</h2>
+      <p>radio0 is the network interface of FART on this host. Forwarding connects it with another network of the host, such as the Ethernet or the Wi-Fi of a Raspberry Pi or the USB network of a LinHT, which the page calls the LAN. The interfaces come from the host itself. What forwards depends on the role:</p>
+      <h3>Hotspot: the uplink</h3>
+      <p>With <b>routed</b> the datagrams of the clients keep their addresses from the pool of the hotspot (10.73.0.10 to 10.73.0.99 in the files of the installer), so the network behind the interface must route the subnet of the hotspot back to this host. This is the mode for a HAMNET backlink: the HAMNET router gets a static route for 10.73.0.0/24 through the LAN address of this host, and every client is then reachable from the whole HAMNET and can reach it.</p>
+      <p>With <b>NAT</b> the datagrams of the clients leave with the address of this host on that interface. This works behind any home router or with the shared connection of a laptop, but nobody outside can open a connection to a client.</p>
+      <h3>Client: LAN NAT</h3>
+      <p>A client gets one IPv4 address from its hotspot. With an interface set, the hosts of that LAN (a laptop on the Ethernet, for example) reach the network of the hotspot behind this single address. The LAN hosts get their own addresses and their route through this host from the DHCP server of the LAN, not from fartd.</p>
+      <h3>Peer</h3>
+      <p>A peer does not forward, so to connect radio0 with a LAN, choose the role hotspot or client.</p>
+      <p>fartd forwards and translates addresses, but it never filters, so the firewall of the host decides which traffic may pass. The state of the forwarding is OFF (nothing configured), WAITING (the interface is missing or down, or a client has no address from its hotspot yet), STARTING, UP or FAILED (the NAT rules could not be set; the journal says why).</p>
+
+      <h2 id="help-keys">Keys and signed links</h2>
+      <p>fartd signs its HELLO, BEACON and JOIN frames with the key of the station. A signature hides nothing, so the frames stay readable for everybody, but it shows which key sent them. Every key that fartd hears is kept as heard, and the operators confirm it after they have compared its fingerprint over another channel: in person, by phone or any other way that does not go through the radio link. Somebody who sends with the callsign of your partner but with his own key shows a different fingerprint.</p>
+      <table>
+        <tr><th>Mark</th><th>Key of the station</th></tr>
+        <tr><td class="px ok">+</td><td>verified: the operator confirmed it</td></tr>
+        <tr><td class="px warn">?</td><td>heard and not confirmed, or not received yet</td></tr>
+        <tr><td class="px bad">X</td><td>denied</td></tr>
+        <tr><td class="px bad">!</td><td>changed (another trusted key has this callsign), a bad signature or a clock far off</td></tr>
+        <tr><td class="px dim">-</td><td>the station does not sign</td></tr>
+      </table>
+      <p>TRUST confirms a key, and fartd takes it at once without a restart. When the callsign already has another trusted key, the page warns first, because the station may be somebody else. DENY makes fartd drop the frames of that key. FORGET removes a key from the file, so it is heard again at its next frame. A key trusted as hotspot may also sign the BEACON of a hotspot, which a client needs before it joins a closed network.</p>
+
+      <h2 id="help-set">Settings and the restart</h2>
+      <p>The live controls of the status page act at once: the TX power level, which fartd keeps, and the RX gains and the attenuators, which last until fartd restarts. The settings page writes files instead: the lines callsign and [auth] mode of fartd.ini, and the files radio.ini and role.ini, which fartd.ini includes at its end. Delete radio.ini to go back to the radio settings of fartd.ini. Keys of radio.ini that this page does not set, such as the PA lock, stay as they are.</p>
+      <p>SAVE checks the new files with fartd --check-config and restarts fartd, so the station is off the air for a few seconds and its neighbours see it leave. fart-web then watches the restart: when fartd does not come back with the new settings within 30 s, the old files come back and fartd restarts with them.</p>
+
+      <h2 id="help-sec">Security</h2>
+      <p>fart-web has no login. Anyone who reaches its port can switch the transmitter and change the settings, and the licence holder answers for what the station sends. Keep it in a network you trust, or let it listen on 127.0.0.1 only and put a web server with TLS and a login in front of it, for example nginx. Every change needs the header X-FART: 1, which a page of another web site cannot send, so such a page cannot switch the transmitter through your browser.</p>
+
+      <h2 id="help-fields">Field reference</h2>
+      <p>This list holds every value that fartd reports, with its description from fartctl help. The status page shows the same text when you hold the pointer over a label.</p>
+      <p><input id="field-q" size="24" placeholder="filter, e.g. busy or snr" aria-label="Filter the fields" spellcheck="false"></p>
+      <div id="fieldref"><p class="dim">--</p></div>
+
+      <div class="foot">
+        <p>FART logo and Mr. Nibble: CC BY 4.0. The pixel font is derived from Terminus Font 12x6 by Dimitar Toshkov Zhekov, SIL Open Font License 1.1 (<a href="font6x12-OFL.txt">licence</a>). fart-web: GPL-3.0-or-later. <span id="foot-ver"></span></p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<nav class="mnav" id="mnav">
+  <a href="#status" data-p="status">Status</a>
+  <a href="#waterfall" data-p="waterfall">Wfall</a>
+  <a href="#stations" data-p="stations">Heard</a>
+  <a href="#settings" data-p="settings">Set</a>
+  <a href="#tests" data-p="tests">Tests</a>
+  <a href="#log" data-p="log">Log</a>
+</nav>
+
+<div id="tip" role="tooltip"></div>
+<div id="toast" aria-live="polite"></div>
+<dialog id="dlg"><header id="dlg-h"></header><div class="body"><div id="dlg-b"></div>
+  <div class="btns"><button class="b ghost" id="dlg-no" type="button">Cancel</button><button class="b go" id="dlg-yes" type="button">OK</button></div></div></dialog>
+<script src="app.js"></script>
+</body>
+</html>
