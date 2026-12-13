@@ -1,0 +1,164 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# fart-deploy: build the core programs of FART for LinHT on the PC and
+# install them on units. Only fartd, fartctl and fart-linht-ctl change; the
+# configuration (/etc/fart), the units, the field UI and the other tools
+# stay as they are.
+#
+#   fart-deploy [--rev REV] [--no-restart] UNIT...
+#       Build the three programs of the git revision REV (default HEAD)
+#       once with the toolchain of the installer (make deploy-programs,
+#       in build/deploy). Then for each unit (an address that
+#       "ssh root@UNIT" reaches), at the same time: copy them to the unit,
+#       copy the installed ones and /opt/fart/COMMIT to
+#       /opt/fart/bin.snap-STAMP, install the new ones and write REV to
+#       /opt/fart/COMMIT. fartd restarts only when it was running (the
+#       field UI reconnects to it). The radio stays in receive state: the
+#       new fartd starts with the configuration of the unit.
+#   fart-deploy --rollback STAMP UNIT...
+#       Put the programs of /opt/fart/bin.snap-STAMP back and restart
+#       fartd when it was running.
+#   fart-deploy --status UNIT...
+#       COMMIT, the state of fartd and its profile.
+#
+# Run it from the source tree on the PC. It needs Docker for the build
+# (the image of make package-image), ssh access to the units as root and
+# a full package on each unit, because only the three programs change.
+set -eu
+
+PROGS="fartd fartctl fart-linht-ctl"
+REV=HEAD
+RESTART=1
+MODE=deploy
+SNAP=
+
+say() { echo "fart-deploy: $*"; }
+die() { echo "fart-deploy: $*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --rev) REV=$2; shift 2 ;;
+    --no-restart) RESTART=0; shift ;;
+    --rollback) MODE=rollback; SNAP=$2; shift 2 ;;
+    --status) MODE=status; shift ;;
+    -h|--help) sed -n '3,27p' "$0"; exit 0 ;;
+    -*) die "unknown option $1" ;;
+    *) break ;;
+    esac
+done
+[ $# -ge 1 ] || die "no unit (try --help)"
+
+TOP=$(git rev-parse --show-toplevel 2>/dev/null) || die "run it in the source tree"
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+
+remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$1" "$2"; }
+
+status() {
+    remote "$1" 'echo "COMMIT $(cat /opt/fart/COMMIT 2>/dev/null)";
+        echo "fartd $(systemctl is-active fartd.service)";
+        /opt/fart/bin/fartctl -s /run/fart/fartd.ctl --raw status 2>/dev/null |
+            grep -E "^status\.(profile|sample_rate|radio_rate|tx_enable|neighbours)="' |
+        sed "s/^/$1: /"
+}
+
+# restart fartd on unit $1 when the flag file says it ran
+restart_if() {
+    [ "$RESTART" = 1 ] || return 0
+    remote "$1" 'if [ -e /run/fart-deploy.active ]; then
+            rm -f /run/fart-deploy.active
+            systemctl restart fartd.service
+            for i in $(seq 1 30); do
+                /opt/fart/bin/fartctl -s /run/fart/fartd.ctl status >/dev/null 2>&1 && exit 0
+                sleep 1
+            done
+            echo "fartd did not answer after the restart" >&2; exit 1
+        fi'
+}
+
+# The programs of REV, built once on the PC for all units.
+build() {
+    tree=build/deploy/fart-$SHORT
+    rm -rf "${TOP:?}/$tree"
+    mkdir -p "$TOP/$tree"
+    git -C "$TOP" archive --format=tar "$FULL" | tar -x -C "$TOP/$tree"
+    say "build $SHORT on the PC (build/deploy/build.log)"
+    make -C "$TOP" deploy-programs DEPLOY_TREE="$tree" PKG_COMMIT="$SHORT" \
+        PKG_VERSION="$(date -u +%Y%m%d)-$SHORT" >"$TOP/build/deploy/build.log" 2>&1 ||
+        { tail -n 30 "$TOP/build/deploy/build.log"; die "the build of $SHORT failed"; }
+    rm -rf "${TOP:?}/$tree"
+}
+
+deploy() {
+    u=$1
+    say "$u: copy"
+    remote "$u" "rm -rf /opt/fart/bin.new-$STAMP && mkdir -p /opt/fart/bin.new-$STAMP"
+    (cd "$TOP/build/deploy/programs" &&
+        scp -q -o BatchMode=yes -o ConnectTimeout=10 $PROGS "root@$u:/opt/fart/bin.new-$STAMP/")
+    say "$u: snapshot /opt/fart/bin.snap-$STAMP, install"
+    remote "$u" "set -e
+        d=/opt/fart/bin.snap-$STAMP; mkdir -p \$d
+        for p in $PROGS; do cp -p /opt/fart/bin/\$p \$d/; done
+        cp -p /opt/fart/COMMIT \$d/COMMIT 2>/dev/null || true
+        n=/opt/fart/bin.new-$STAMP
+        for p in $PROGS; do
+            [ -x \$n/\$p ] || { echo \"\$n has no \$p\" >&2; exit 1; }
+        done
+        systemctl is-active --quiet fartd.service && touch /run/fart-deploy.active || true
+        systemctl stop fartd.service
+        for p in $PROGS; do
+            install -m 755 \$n/\$p /opt/fart/bin/\$p.new && mv /opt/fart/bin/\$p.new /opt/fart/bin/\$p
+        done
+        rm -rf \$n
+        echo $SHORT >/opt/fart/COMMIT"
+    restart_if "$u"
+    status "$u"
+}
+
+rollback() {
+    u=$1
+    # The snapshot is checked whole before fartd stops.
+    remote "$u" "set -e
+        d=/opt/fart/bin.snap-$SNAP; bad=
+        [ -d \$d ] || bad=\"there is no \$d\"
+        for p in $PROGS; do
+            [ -n \"\$bad\" ] || [ -x \$d/\$p ] || bad=\"\$d has no \$p\"
+        done
+        if [ -n \"\$bad\" ]; then
+            echo \"\$bad, nothing was changed; the snapshots:\" >&2
+            ls -1d /opt/fart/bin.snap-* 2>/dev/null | sed 's|^/opt/fart/bin.snap-|  |' >&2
+            exit 1
+        fi
+        systemctl is-active --quiet fartd.service && touch /run/fart-deploy.active || true
+        systemctl stop fartd.service
+        for p in $PROGS; do install -m 755 \$d/\$p /opt/fart/bin/\$p; done
+        [ -e \$d/COMMIT ] && cp \$d/COMMIT /opt/fart/COMMIT || true"
+    restart_if "$u"
+    status "$u"
+}
+
+case "$MODE" in
+status)
+    for u in "$@"; do status "$u"; done
+    ;;
+rollback)
+    for u in "$@"; do rollback "$u"; done
+    ;;
+deploy)
+    FULL=$(git -C "$TOP" rev-parse "$REV^{commit}") || die "no revision $REV"
+    SHORT=$(git -C "$TOP" rev-parse --short "$FULL")
+    [ -z "$(git -C "$TOP" status --porcelain --untracked-files=no)" ] ||
+        say "the working tree has changes that are not in $SHORT: they are not deployed"
+    build
+    pids=""
+    for u in "$@"; do
+        deploy "$u" >"${TMPDIR:-/tmp}/fart-deploy-$u.log" 2>&1 &
+        pids="$pids $!"
+    done
+    rc=0
+    for p in $pids; do wait "$p" || rc=1; done
+    for u in "$@"; do cat "${TMPDIR:-/tmp}/fart-deploy-$u.log"; done
+    [ $rc = 0 ] || die "deployment failed on at least one unit, the binary backup is /opt/fart/bin.snap-$STAMP"
+    say "done; rollback: fart-deploy --rollback $STAMP $*"
+    ;;
+esac

@@ -1,0 +1,22 @@
+# Installed by the FART installer (platform/linht/package).
+# rtc0 (the BBNSM RTC of the SoC) has no backup supply, and the stock image
+# leaves it unset.
+# rtc1 is the battery-backed AB1805. Until the device tree swaps the two,
+# this unit sets the system clock from rtc1 at boot.
+[Unit]
+Description=Set the system clock from the battery-backed RTC (rtc1, AB1805)
+DefaultDependencies=no
+ConditionPathExists=/dev/rtc1
+After=systemd-udev-settle.service systemd-modules-load.service
+Before=time-sync.target sysinit.target
+Wants=time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/hwclock --hctosys -f /dev/rtc1 --utc
+# The mark that the clock of this boot came from the RTC: the field UI
+# shows R as the source of the clock (gone at the next boot, /run).
+ExecStartPost=/bin/touch /run/rtc1-hctosys
+
+[Install]
+WantedBy=sysinit.target

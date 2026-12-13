@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FART field test logger. Started and stopped with fart-field.target
+# ("fart-mode on|off"). Each start makes a new session directory in
+# /var/lib/fart-field/ and points /var/lib/fart-field/current at it.
+# See the operator's manual, chapter "The field test".
+[Unit]
+Description=FART field test logger (fartd state, GNSS, battery)
+PartOf=fart-field.target
+# The battery comes from linht-chargerd and the GNSS from linht-gnssd, both
+# over the system D-Bus. Without a daemon the logger runs and logs it as
+# "no daemon". It never touches the charger or the receiver tty itself.
+Wants=linht-gnssd.service linht-chargerd.service
+After=fartd.service linht-chargerd.service linht-gnssd.service
+
+[Service]
+Type=simple
+# Root: the fartd socket, the session directories.
+ExecStart=/usr/bin/python3 /opt/fart/bin/field-log.py run --period 5
+RuntimeDirectory=fart-field
+RuntimeDirectoryMode=0755
+StateDirectory=fart-field
+Restart=on-failure
+RestartSec=5
+# SIGTERM: the logger writes the "stop" record and syncs the files.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Nice=10
+
+[Install]
+WantedBy=fart-field.target

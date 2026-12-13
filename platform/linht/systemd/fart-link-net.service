@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Link mode: the 1:1 NAT of the laptop on the USB link to its address on
+# FART (10.74.H.L, or 10.73.N.100 with station numbers), IP
+# forwarding, the FART-LINK firewall chain, and the routes to the laptops
+# of the heard stations (fartctl route add). The addresses of the USB link
+# do not change. All of it is undone when the service stops. Part of
+# fart-link.target.
+[Unit]
+Description=FART link mode: NAT, forwarding and routes
+PartOf=fart-link.target
+After=fartd.service systemd-networkd.service
+# The routes follow fartd: they come back when fartd starts again (a
+# field test stops it for its own run).
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /opt/fart/bin/fart-link run
+RuntimeDirectory=fart-link
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=fart-link.target

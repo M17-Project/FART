@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# One FART station daemon per radio on a Linux host, for example a router
+# with a backhaul radio and a hotspot radio. The instance name is the
+# name of the station ([station] name):
+#
+#   /etc/fart/fartd-NAME.ini     its configuration
+#   /run/fart/fartd-NAME.ctl     its control socket (fartctl -s PATH)
+#   /var/lib/fart/NAME/          its state: keys, known keys, address,
+#                                replay counters, TX level
+#
+#   systemctl enable --now fartd@NAME
+#
+# See the operator's manual, chapter "Roles, hotspot and router".
+[Unit]
+Description=FART station daemon (%i)
+After=network.target
+
+[Service]
+Type=simple
+# fartd finds fart-uplink ([net] netfilter_cmd) in this PATH.
+Environment=PATH=/opt/fart/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# -n and -C come after the file, so the unit sets the name and the socket.
+ExecStart=/opt/fart/bin/fartd -c /etc/fart/fartd-%i.ini -n %i -C /run/fart/fartd-%i.ctl
+# The NAT table of a fartd that did not end by itself (fart-uplink).
+Environment=FART_NAME=%i
+ExecStopPost=/opt/fart/bin/fart-uplink stop
+# All instances share /run/fart. Without Preserve, systemd removes the
+# directory with the sockets of the other instances when one stops.
+RuntimeDirectory=fart
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+StateDirectory=fart/%i
+WorkingDirectory=/var/lib/fart/%i
+Restart=on-failure
+RestartSec=5
+# SIGTERM to fartd only: it sends its LEAVE frames, un-keys and exits.
+# The RF path helper goes to receive state on its own when fartd is gone.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

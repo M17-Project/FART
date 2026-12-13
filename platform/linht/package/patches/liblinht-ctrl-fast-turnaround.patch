@@ -1,0 +1,237 @@
+From b84023a9b435b2dd82c597e4336c890575fbba09 Mon Sep 17 00:00:00 2001
+Date: Tue, 17 Nov 2026 12:55:43 +0100
+Subject: [PATCH] gpio: keep output lines requested between calls
+
+Each *_set() call opened the chip, requested the line, set it and
+released it again. That took about 1 ms per call, and the line had no
+owner between the calls, so two programs could drive the RF switch or
+the PA enable at the same time.
+
+An output line is now requested on its first use, with the wanted level
+as its initial value, and held until linht_ctrl_gpio_release_all() or
+the end of the process. A later call is one ioctl (about 1 us on LinHT).
+A second program gets an error for a line that is in use.
+---
+ README.md               |  12 +++++
+ include/liblinht-ctrl.h |   6 ++-
+ src/gpio.c              | 108 +++++++++++++++++++++++++++++++++++-----
+ 3 files changed, 113 insertions(+), 13 deletions(-)
+
+diff --git a/README.md b/README.md
+index f00c76a..eb34ef0 100644
+--- a/README.md
++++ b/README.md
+@@ -65,6 +65,18 @@ int main(void)
+ 
+ Pre-configured functions for common hardware controls. These handle chip selection internally.
+ 
++An output line is requested on its first use and stays requested until
++`linht_ctrl_gpio_release_all()` or the end of the process. Later calls are one
++ioctl (about 1 us on LinHT instead of about 1 ms for a request per call), and
++no other program can request the line in between: a second program that tries
++to drive the same line gets an error. The level of a line stays when it is
++released.
++
++```c
++void linht_ctrl_gpio_release_all(void);
++```
++Give up all output lines held by this process.
++
+ ```c
+ int linht_ctrl_flashlight_set(bool state);
+ ```
+diff --git a/include/liblinht-ctrl.h b/include/liblinht-ctrl.h
+index ee08186..d382be3 100644
+--- a/include/liblinht-ctrl.h
++++ b/include/liblinht-ctrl.h
+@@ -68,7 +68,10 @@ typedef struct {
+     linht_ctrl_gpio_active_t active_level;
+ } linht_ctrl_gpio_config_t;
+ 
+-// Specific GPIO controls (these handle the chip selection internally)
++// Specific GPIO controls (these handle the chip selection internally).
++// An output line is requested on its first use and then held until
++// linht_ctrl_gpio_release_all() or the end of the process: later calls are
++// one ioctl, and no other program can request the line in between.
+ int linht_ctrl_flashlight_set(bool state);
+ int linht_ctrl_green_led_set(bool state);
+ int linht_ctrl_red_led_set(bool state);
+@@ -77,6 +80,7 @@ int linht_ctrl_pa_enable_set(bool state);
+ 
+ // Generic GPIO control (requires explicit chip specification)
+ int linht_ctrl_gpio_set(const char* gpio_chip_path, uint16_t pin_offset, bool state);
++void linht_ctrl_gpio_release_all(void);  // give up all held output lines (their levels stay)
+ int linht_ctrl_gpio_configure(const char* gpio_chip_path, uint16_t pin_offset,
+                              const linht_ctrl_gpio_config_t* config);
+ 
+diff --git a/src/gpio.c b/src/gpio.c
+index 70852cb..fab6390 100644
+--- a/src/gpio.c
++++ b/src/gpio.c
+@@ -1,5 +1,7 @@
+ #include "liblinht-ctrl.h"
+ #include <gpiod.h>
++#include <stdlib.h>
++#include <string.h>
+ 
+ // Helper function to configure bias settings
+ static void configure_bias(struct gpiod_line_settings *settings, linht_ctrl_gpio_bias_t bias)
+@@ -35,7 +37,8 @@ static int gpio_init_line(struct gpiod_chip *chip, uint16_t pin_offset,
+                           struct gpiod_line_request **line_request,
+                           linht_ctrl_gpio_direction_t direction,
+                           linht_ctrl_gpio_bias_t bias,
+-                          linht_ctrl_gpio_active_t active_level)
++                          linht_ctrl_gpio_active_t active_level,
++                          enum gpiod_line_value initial)
+ {
+     // Validate inputs
+     if (!chip || !line_request) {
+@@ -69,7 +72,7 @@ static int gpio_init_line(struct gpiod_chip *chip, uint16_t pin_offset,
+         (direction == LINHT_CTRL_GPIO_OUTPUT) ? GPIOD_LINE_DIRECTION_OUTPUT : GPIOD_LINE_DIRECTION_INPUT);
+     
+     if (direction == LINHT_CTRL_GPIO_OUTPUT) {
+-        gpiod_line_settings_set_output_value(settings, GPIOD_LINE_VALUE_INACTIVE);
++        gpiod_line_settings_set_output_value(settings, initial);
+     } else {
+         configure_bias(settings, bias);
+     }
+@@ -116,6 +119,57 @@ static int gpio_init_line(struct gpiod_chip *chip, uint16_t pin_offset,
+     return 0;
+ }
+ 
++// Output lines stay requested for the lifetime of the process. The first
++// call for a line opens the chip and requests the line, every later call is
++// one ioctl. A request per call cost about a millisecond, and it left the
++// line without an owner between the calls, so two programs could drive the
++// RF switch or the PA enable at the same time. Now a second program gets
++// EBUSY for a line this process uses.
++//
++// Not thread safe, as the rest of the library: call from one thread or
++// serialize the calls.
++#define GPIO_HELD_MAX 16
++
++struct gpio_held {
++    const char *chip_path;      // the string constant passed by the caller
++    uint16_t pin_offset;
++    linht_ctrl_gpio_active_t active_level;
++    struct gpiod_chip *chip;
++    struct gpiod_line_request *request;
++};
++
++static struct gpio_held held[GPIO_HELD_MAX];
++static unsigned int held_count;
++
++static struct gpio_held *gpio_held_find(const char *gpio_chip_path, uint16_t pin_offset)
++{
++    for (unsigned int i = 0; i < held_count; i++) {
++        if (held[i].pin_offset == pin_offset &&
++            (held[i].chip_path == gpio_chip_path ||
++             strcmp(held[i].chip_path, gpio_chip_path) == 0)) {
++            return &held[i];
++        }
++    }
++    return NULL;
++}
++
++static void gpio_held_drop(struct gpio_held *h)
++{
++    gpio_cleanup_line(&h->request);
++    if (h->chip) {
++        gpiod_chip_close(h->chip);
++    }
++    free((void *)h->chip_path);
++    *h = held[--held_count];
++}
++
++void linht_ctrl_gpio_release_all(void)
++{
++    while (held_count) {
++        gpio_held_drop(&held[held_count - 1]);
++    }
++}
++
+ // Drive an output line to the logical state, with the given active level
+ static int gpio_set_level(const char* gpio_chip_path, uint16_t pin_offset, bool state,
+                           linht_ctrl_gpio_active_t active_level)
+@@ -124,28 +178,51 @@ static int gpio_set_level(const char* gpio_chip_path, uint16_t pin_offset, bool
+         return -1;
+     }
+ 
++    enum gpiod_line_value value = state ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE;
++    struct gpio_held *h = gpio_held_find(gpio_chip_path, pin_offset);
++
++    // A line that is held with the other active level is requested again
++    if (h && h->active_level != active_level) {
++        gpio_held_drop(h);
++        h = NULL;
++    }
++
++    if (h) {
++        return gpiod_line_request_set_value(h->request, pin_offset, value) < 0 ? -1 : 0;
++    }
++
++    if (held_count == GPIO_HELD_MAX) {
++        return -1;
++    }
++
+     struct gpiod_chip *chip = gpiod_chip_open(gpio_chip_path);
+     if (!chip) {
+         return -1;
+     }
+ 
++    // The line is requested with the wanted state as its initial value, so
++    // it never passes through the other state
+     struct gpiod_line_request *line_request = NULL;
+     if (gpio_init_line(chip, pin_offset, &line_request, LINHT_CTRL_GPIO_OUTPUT,
+-                      LINHT_CTRL_GPIO_BIAS_DISABLED, active_level) != 0) {
++                      LINHT_CTRL_GPIO_BIAS_DISABLED, active_level, value) != 0) {
+         gpiod_chip_close(chip);
+         return -1;
+     }
+ 
+-    enum gpiod_line_value values[] = {state ? GPIOD_LINE_VALUE_ACTIVE : GPIOD_LINE_VALUE_INACTIVE};
+-    int result = 0;
+-    if (gpiod_line_request_set_values(line_request, values) < 0) {
+-        result = -1;
++    char *path = strdup(gpio_chip_path);
++    if (!path) {
++        gpio_cleanup_line(&line_request);
++        gpiod_chip_close(chip);
++        return -1;
+     }
+ 
+-    gpio_cleanup_line(&line_request);
+-    gpiod_chip_close(chip);
+-
+-    return result;
++    h = &held[held_count++];
++    h->chip_path = path;
++    h->pin_offset = pin_offset;
++    h->active_level = active_level;
++    h->chip = chip;
++    h->request = line_request;
++    return 0;
+ }
+ 
+ // Specific GPIO controls
+@@ -197,9 +274,16 @@ int linht_ctrl_gpio_configure(const char* gpio_chip_path, uint16_t pin_offset,
+     }
+ 
+     // Initialize line with specified direction, bias, and active level
++    // A line that this process holds as an output is given up first
++    struct gpio_held *h = gpio_held_find(gpio_chip_path, pin_offset);
++    if (h) {
++        gpio_held_drop(h);
++    }
++
+     struct gpiod_line_request *line_request = NULL;
+     int result = gpio_init_line(chip, pin_offset, &line_request,
+-                               config->direction, config->bias, config->active_level);
++                               config->direction, config->bias, config->active_level,
++                               GPIOD_LINE_VALUE_INACTIVE);
+ 
+     // Cleanup
+     gpio_cleanup_line(&line_request);
+-- 
+2.43.0
+

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Link mode of a LinHT handheld: the laptop on the USB link reaches the
+# laptops of the other stations over FART. fartd runs as in FART test mode
+# (fartd.service); fart-link-net.service sets up the USB link, forwarding,
+# the firewall and the routes, fart-link-quiet.service keeps the charger
+# in HIZ (charge = no in /etc/fart/link.conf). linht-gnssd keeps the
+# clock and the RTC right from GNSS. "fart-link on|off",
+# "fart-link enable|disable". See the operator's manual, chapter "Link mode with a laptop".
+[Unit]
+Description=FART link mode (laptop to laptop over FART)
+Wants=fartd.service fart-link-net.service fart-link-quiet.service linht-gnssd.service
+After=multi-user.target
+
+[Install]
+WantedBy=multi-user.target

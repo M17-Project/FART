@@ -1,0 +1,465 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# fart-mode: put a LinHT handheld into "FART test mode" and back.
+#
+#   fart-mode install [--callsign CALL] [--address ADDR] [--ipv4 A.B.C.D/N]
+#                     [--freq-corr-hz HZ] [--build DIR]
+#       Copy the programs from the build directory to /opt/fart/bin, the
+#       systemd units to /etc/systemd/system and, if it is not there yet,
+#       the configuration to /etc/fart/fartd.ini. Run it from the source
+#       tree. Safe to run again: it never overwrites /etc/fart/fartd.ini
+#       (the options then change only the keys you name). The TX power
+#       levels of the template replace an older table (merge-levels).
+#   fart-mode on        stop the stock GUI, start fart-field.target
+#                       (fartd, field logger, field UI) -> interface radio0
+#   fart-mode off       stop fart-field.target; start the stock GUI again
+#                       if it ran before "on" or is enabled at boot
+#   fart-mode enable    FART test mode at boot (and now)
+#   fart-mode disable   stock mode at boot; does not change what runs now
+#   fart-mode status    what runs
+#   fart-mode merge-levels INI TEMPLATE
+#                       the TX power levels of TEMPLATE into INI; the
+#                       old line stays as a comment, INI.bak-levels-TIME
+#   fart-mode radio-owner start | stop
+#                       used by fartd.service. The PCM devices of the
+#                       SX1255 have one owner, fartd, so "start" stops
+#                       the stock linht-zmq-proxy, and it gives SAI1 to
+#                       the radio backend of /etc/fart/fartd.ini and of
+#                       the radio.ini that it includes (SET, Backend of
+#                       the field UI; the field test takes the same):
+#                       linht-m33 gets SAI1 bound to the
+#                       module linht-m33 and the firmware fart-m33.elf
+#                       running on the M33, every other backend SAI1
+#                       bound to fsl-sai (the ALSA card). "stop" gives
+#                       the devices back to ALSA and starts the proxy if
+#                       the proxy is enabled at boot.
+#   fart-mode role-apply
+#                       used by the field UI after it wrote
+#                       /etc/fart/role.ini (SET, Role): the drop-in of
+#                       the USB network for the role (fart-link
+#                       usb-setup), networkctl reload, and a restart of
+#                       fartd that does not wait for it
+#
+# All commands are idempotent. The script changes nothing outside
+# /opt/fart, /etc/fart, /etc/systemd/system, the drop-in of the USB
+# network and the enable state of linht-gui-test.service and
+# fart-field.target. Link mode (laptop to laptop over FART) is "fart-link
+# on|off" (the operator's manual, chapter "Link mode with a laptop").
+set -eu
+
+PREFIX=/opt/fart
+ETC=/etc/fart
+UNITDIR=/etc/systemd/system
+STATE=$ETC/stock-gui-was-enabled
+RUNFLAG=/run/fart-mode-stock-gui-was-active
+STOCK=linht-gui-test.service
+PROXY=linht-zmq-proxy.service
+TARGET=fart-field.target
+
+say() { echo "fart-mode: $*"; }
+die() { echo "fart-mode: $*" >&2; exit 1; }
+
+need_root() {
+    [ "$(id -u)" = 0 ] || die "run as root"
+}
+
+unit_known() {
+    systemctl cat "$1" >/dev/null 2>&1
+}
+
+# set_key SECTION KEY VALUE: change one key of fartd.ini in place.
+set_key() {
+    awk -v sec="[$1]" -v key="$2" -v val="$3" '
+        /^\[/ { insec = ($0 == sec) }
+        insec && $0 ~ "^[ \t]*" key "[ \t]*=" && !done {
+            print key " = " val; done = 1; next
+        }
+        { print }
+        END { if (!done) exit 3 }
+    ' "$ETC/fartd.ini" > "$ETC/fartd.ini.tmp" ||
+        { rm -f "$ETC/fartd.ini.tmp"; die "key [$1] $2 not in fartd.ini"; }
+    mv "$ETC/fartd.ini.tmp" "$ETC/fartd.ini"
+}
+
+# merge_levels INI TEMPLATE: the TX power levels of the template (the
+# ladder of the field test) into INI. An older table is replaced and the
+# rest of INI stays; the old line stays as a comment and INI before the
+# change as INI.bak-levels-TIME. pa_max_drive_db is added when INI has
+# none (fartd has the same default).
+merge_levels() {
+    new_levels=$(grep '^levels *=' "$2" | head -n 1)
+    old_levels=$(awk '/^\[/ { s = $0 } s == "[txpower]" && /^levels *=/ { print; exit }' "$1")
+    if [ -n "$new_levels" ] && [ -n "$old_levels" ] &&
+       [ "$(echo "$old_levels" | sed 's/ *#.*//')" != "$(echo "$new_levels" | sed 's/ *#.*//')" ]; then
+        cp -p "$1" "$1.bak-levels-$(date +%Y%m%dT%H%M%S)"
+        awk -v new="$new_levels" -v old="$old_levels" '
+            /^\[/ { s = $0 }
+            s == "[txpower]" && /^levels *=/ && !done {
+                print "# before fart-mode install: " old
+                print new
+                done = 1; next
+            }
+            { print }
+        ' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+        say "$1: TX power levels of the template (backup kept)"
+    fi
+    if ! grep -q '^pa_max_drive_db *=' "$1"; then
+        awk '/^\[/ { s = $0 } { print }
+             s == "[txpower]" && /^levels *=/ && !done {
+                 print "pa_max_drive_db = -20.5        # highest drive of a PA level, dB"
+                 done = 1 }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+        say "$1: pa_max_drive_db = -20.5 added"
+    fi
+}
+
+# role_include INI: the role of SET, Role (role.ini) after the radio
+# settings. An include line of the examples silent-client.ini and
+# silent-hotspot.ini, which role-client.ini and role-hotspot.ini replace,
+# is commented out: SET, Role chooses the role now.
+role_include() {
+    if grep -q '^include *= *-\{0,1\}/etc/fart/silent-\(client\|hotspot\)\.ini' "$1"; then
+        sed -i 's@^\(include *= *-\{0,1\}/etc/fart/silent-\(client\|hotspot\)\.ini.*\)$@# removed by fart-mode install, choose the role in SET, Role: \1@' "$1"
+        say "$1: include of silent-*.ini commented out (choose the role in SET, Role)"
+    fi
+    if ! grep -q '^include *= *-/etc/fart/role.ini' "$1"; then
+        printf '# The role of SET, Role (missing file: the role peer).\ninclude = -/etc/fart/role.ini\n' >> "$1"
+        say "$1: include of /etc/fart/role.ini added"
+    fi
+}
+
+cmd_install() {
+    need_root
+    src=$(cd "$(dirname "$0")/../../.." && pwd)
+    build=$src/build
+    callsign= address= ipv4= corr=
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --callsign) callsign=$2; shift 2 ;;
+        --address) address=$2; shift 2 ;;
+        --ipv4) ipv4=$2; shift 2 ;;
+        --freq-corr-hz) corr=$2; shift 2 ;;
+        --build) build=$2; shift 2 ;;
+        *) die "install: unknown option $1" ;;
+        esac
+    done
+    [ -x "$build/src/daemon/fartd" ] || die "no fartd in $build: build first"
+
+    mkdir -p "$PREFIX/bin" "$PREFIX/share" "$ETC"
+    for f in src/daemon/fartd tools/fartctl/fartctl \
+             platform/linht/ctl/fart-linht-ctl \
+             tools/iqdecode/fart-iq-decode platform/linht/patest/fart-pa-test \
+             platform/linht/patest/fart-pa-safe tools/radio/fart-alsa-tat \
+             tools/phytest/fart-phytest tools/keygen/fart-keygen \
+             platform/linht/field-ui/fart-field-ui; do
+        if [ -x "$build/$f" ]; then
+            # install(1) replaces the file, so a running program is safe
+            install -m 0755 "$build/$f" "$PREFIX/bin/"
+        fi
+    done
+    [ -x "$PREFIX/bin/fart-linht-ctl" ] ||
+        say "warning: fart-linht-ctl was not built (libsx1255 or" \
+            "liblinht-ctrl missing): receive only"
+    install -m 0755 "$src/platform/linht/scripts/fart-mode" "$PREFIX/bin/fart-mode"
+    # NAT of the roles client and hotspot ([net] netfilter_cmd of fartd)
+    install -m 0755 "$src/tools/uplink/fart-uplink" "$PREFIX/bin/fart-uplink"
+    for f in "$src"/platform/linht/field-log/*.py; do
+        [ -f "$f" ] && install -m 0755 "$f" "$PREFIX/bin/"
+    done
+    # Two-unit field test (the operator's manual, chapter "The field test")
+    install -m 0755 "$src/platform/linht/field-test/field-test.py" "$PREFIX/bin/fart-field-test"
+    # Link mode (the operator's manual, chapter "Link mode with a laptop")
+    install -m 0755 "$src/platform/linht/link/fart-link.py" "$PREFIX/bin/fart-link"
+    mkdir -p "$PREFIX/share/field-test"
+    (cd "$src" && git rev-parse --short HEAD 2>/dev/null) \
+        > "$PREFIX/share/field-test/gitrev" || true
+    if [ -d "$src/platform/linht/field-ui/assets" ]; then
+        mkdir -p "$PREFIX/share/field-ui"
+        cp -r "$src/platform/linht/field-ui/assets" "$PREFIX/share/field-ui/"
+        [ -f "$src/platform/linht/field-ui/README.md" ] &&
+            cp "$src/platform/linht/field-ui/README.md" "$PREFIX/share/field-ui/"
+    fi
+    # Units of all parts of the test mode.
+    for f in "$src"/platform/linht/systemd/*.service \
+             "$src"/platform/linht/systemd/*.target; do
+        [ -f "$f" ] && install -m 0644 "$f" "$UNITDIR/"
+    done
+    if [ ! -f "$ETC/fartd.ini" ]; then
+        install -m 0644 "$src/platform/linht/configs/fartd.ini" "$ETC/fartd.ini"
+        say "new $ETC/fartd.ini"
+    fi
+    # An older fartd.ini: the settings of the radio menu of the field UI
+    # (include line), and the whole 70 cm band instead of the old range of
+    # the template (the operator's manual, chapter "The field UI", section
+    # "Frequency and correction").
+    if ! grep -q '^include *= *-/etc/fart/radio.ini' "$ETC/fartd.ini"; then
+        printf '\n# The settings of the radio menu of the field UI (missing file: none).\ninclude = -/etc/fart/radio.ini\n' \
+            >> "$ETC/fartd.ini"
+        say "$ETC/fartd.ini: include of /etc/fart/radio.ini added"
+    fi
+    role_include "$ETC/fartd.ini"
+    # The roles client and hotspot (SET, Role): the files belong to the
+    # package, role.ini of the UI includes them.
+    for f in role-client.ini role-hotspot.ini; do
+        install -m 0644 "$src/platform/linht/configs/$f" "$ETC/$f"
+    done
+    rm -f "$ETC/silent-client.ini" "$ETC/silent-hotspot.ini"
+    if grep -q -- '--tx-min-hz 438040000 --tx-max-hz 438160000' "$ETC/fartd.ini"; then
+        sed -i 's/--tx-min-hz 438040000 --tx-max-hz 438160000/--tx-min-hz 430000000 --tx-max-hz 440000000 --tx-bw-hz %b/' \
+            "$ETC/fartd.ini"
+        say "$ETC/fartd.ini: transmit range 430 to 440 MHz (was 438.04 to 438.16)"
+    fi
+    merge_levels "$ETC/fartd.ini" "$src/platform/linht/configs/fartd.ini"
+    if [ ! -f "$ETC/pa-test.conf" ]; then
+        install -m 0644 "$src/platform/linht/configs/pa-test.conf" "$ETC/pa-test.conf"
+        say "new $ETC/pa-test.conf (standalone PA test)"
+    fi
+    if [ ! -f "$ETC/field-test.conf" ]; then
+        install -m 0644 "$src/platform/linht/configs/field-test.conf" "$ETC/field-test.conf"
+        say "new $ETC/field-test.conf (two-unit field test, pa_allow = no)"
+    fi
+    if [ ! -f "$ETC/link.conf" ]; then
+        install -m 0644 "$src/platform/linht/configs/link.conf" "$ETC/link.conf"
+        say "new $ETC/link.conf (link mode: laptop to laptop over FART)"
+    fi
+    [ -n "$callsign" ] && set_key station callsign "$callsign"
+    [ -n "$address" ] && set_key station address "$address"
+    [ -n "$ipv4" ] && set_key net ipv4 "$ipv4"
+    [ -n "$corr" ] && set_key radio freq_corr_hz "$corr"
+    systemctl daemon-reload
+    if grep -q '^callsign *= *N0CALL' "$ETC/fartd.ini"; then
+        say "set your callsign: fart-mode install --callsign CALL"
+    fi
+    say "installed; start with: fart-mode on"
+}
+
+cmd_on() {
+    need_root
+    [ -f "$UNITDIR/$TARGET" ] || die "not installed: run fart-mode install"
+    if grep -q '^callsign *= *N0CALL' "$ETC/fartd.ini"; then
+        die "no callsign in $ETC/fartd.ini"
+    fi
+    if unit_known "$STOCK"; then
+        # Remember if the stock GUI ran, for "off".
+        if systemctl is-active -q "$STOCK" 2>/dev/null; then
+            : > "$RUNFLAG"
+        fi
+        systemctl stop "$STOCK" 2>/dev/null || true
+    fi
+    systemctl start "$TARGET"
+    say "FART test mode on"
+}
+
+cmd_off() {
+    need_root
+    systemctl stop "$TARGET" 2>/dev/null || true
+    # Units of the target, in case one was started by hand.
+    systemctl stop fartd.service fart-field-log.service \
+        fart-field-ui.service 2>/dev/null || true
+    if unit_known "$STOCK"; then
+        if [ -f "$RUNFLAG" ] || systemctl is-enabled -q "$STOCK" 2>/dev/null; then
+            systemctl start "$STOCK" || true
+        fi
+    fi
+    rm -f "$RUNFLAG"
+    say "FART test mode off"
+}
+
+cmd_enable() {
+    need_root
+    [ -f "$UNITDIR/$TARGET" ] || die "not installed: run fart-mode install"
+    if unit_known "$STOCK"; then
+        # Remember the state of the stock GUI once, for "disable".
+        if [ ! -f "$STATE" ]; then
+            if systemctl is-enabled -q "$STOCK" 2>/dev/null; then
+                echo yes > "$STATE"
+            else
+                echo no > "$STATE"
+            fi
+        fi
+        systemctl disable "$STOCK" >/dev/null 2>&1 || true
+    fi
+    systemctl enable "$TARGET" >/dev/null 2>&1
+    cmd_on
+    say "FART test mode starts at boot"
+}
+
+cmd_disable() {
+    need_root
+    systemctl disable "$TARGET" >/dev/null 2>&1 || true
+    if [ -f "$STATE" ]; then
+        if [ "$(cat "$STATE")" = yes ] && unit_known "$STOCK"; then
+            systemctl enable "$STOCK" >/dev/null 2>&1 || true
+        fi
+        rm -f "$STATE"
+    fi
+    say "stock mode at boot"
+}
+
+cmd_status() {
+    for u in "$TARGET" fartd.service fart-field-log.service \
+             fart-field-ui.service fart-link.target "$STOCK" \
+             linht-zmq-proxy.service; do
+        printf '%-28s %-10s %s\n' "$u" \
+            "$(systemctl is-active "$u" 2>/dev/null || true)" \
+            "$(systemctl is-enabled "$u" 2>/dev/null || true)"
+    done
+    if ip -br addr show radio0 >/dev/null 2>&1; then
+        ip -br addr show radio0
+    else
+        echo "radio0: not there"
+    fi
+    if [ -S /run/fart/fartd.ctl ] && [ -x "$PREFIX/bin/fartctl" ]; then
+        "$PREFIX/bin/fartctl" status 2>/dev/null |
+            grep -E 'callsign|backend|rf_center_hz|phy_name|tx_enable|neighbours' || true
+    fi
+}
+
+# The USB network of the role in role.ini, then fartd with it. The field
+# UI waits for the new fartd and puts the old role.ini back (and runs this
+# again) when it does not come.
+cmd_role_apply() {
+    need_root
+    python3 -I "$PREFIX/bin/fart-link" usb-setup --no-reload ||
+        say "warning: the drop-in of the USB network was not written"
+    networkctl reload 2>/dev/null || true
+    systemctl reset-failed fartd.service 2>/dev/null || true
+    systemctl restart --no-block fartd.service
+}
+
+# [radio] backend of fartd.ini and of the radio.ini that it includes at
+# its end (SET, Backend of the field UI), the last one wins as in fartd;
+# virtual when neither sets it. The field test takes the same backend
+# (base_radio() of field-test.py).
+radio_backend() {
+    files=$ETC/fartd.ini
+    if [ -f "$ETC/radio.ini" ] &&
+       grep -q '^include *= *-\{0,1\}/etc/fart/radio.ini' "$ETC/fartd.ini"; then
+        files="$files $ETC/radio.ini"
+    fi
+    # shellcheck disable=SC2086
+    awk -F= 'FNR == 1 { s = "" }
+        /^[ \t]*\[/ { s = $0; gsub(/[][ \t]/, "", s); next }
+        s == "radio" && $1 ~ /^[ \t]*backend[ \t]*$/ {
+            v = $2; sub(/#.*/, "", v); gsub(/[ \t]/, "", v); b = v }
+        END { print (b == "" ? "virtual" : b) }' $files 2>/dev/null
+}
+
+# SAI1 of the SX1255 and the M33 (platform/linht/m33/README.md)
+SAI=443b0000.sai
+SAIDEV=/sys/bus/platform/devices/$SAI
+RPROC=/sys/class/remoteproc/remoteproc0
+M33FW=fart-m33.elf
+M33KO=$PREFIX/lib/modules/linht-m33.ko
+M33SHM=/proc/device-tree/reserved-memory/m33-shm@a4220000
+M33CTL=$PREFIX/bin/fart-m33
+
+# Stop the M33 once it sends nothing more: imx_rproc of the image (6.6.52)
+# frees the mailbox of the M33 while a message is still in its work queue,
+# and then oopses.
+# fartd ends its run when it closes the radio and waits for the reply of
+# the run, its last message. After a crash of fartd the run is still
+# live, but quiet: the firmware sends a doorbell only after fartd has
+# seen the one before (kicks_seen of the control page), and its reply
+# only at the end of the run. The short wait is for a doorbell or reply
+# that was on its way when fartd ended.
+m33_stop() {
+    if [ -e /dev/linht-m33 ] && [ -x "$M33CTL" ] &&
+       "$M33CTL" status 2>/dev/null | grep -q '^status state=[12] '; then
+        say "linht-m33: the run of the M33 is still live (fartd did not end it)"
+    fi
+    sleep 0.2
+    echo stop > "$RPROC/state"
+}
+
+sai_driver() {
+    d=$(readlink "$SAIDEV/driver" 2>/dev/null) || true
+    echo "${d##*/}"
+}
+
+# SAI1 to linht-m33 and fart-m33.elf on the M33, for the backend linht-m33
+m33_take() {
+    [ -e "$M33SHM" ] || die "linht-m33: no shared region m33-shm (an image without it in its device tree needs the boot script of /opt/fart/share/m33/README.md)"
+    [ -e "/lib/firmware/$M33FW" ] || die "linht-m33: /lib/firmware/$M33FW is missing"
+    drv=$(sai_driver)
+    if [ "$drv" != linht-m33 ]; then
+        if [ ! -d /sys/bus/platform/drivers/linht-m33 ]; then
+            [ -e "$M33KO" ] || die "linht-m33: $M33KO is missing"
+            insmod "$M33KO" || die "linht-m33: the module does not load (built for another kernel?)"
+        fi
+        [ -z "$drv" ] || echo "$SAI" > "/sys/bus/platform/drivers/$drv/unbind"
+        echo linht-m33 > "$SAIDEV/driver_override"
+        echo "$SAI" > /sys/bus/platform/drivers/linht-m33/bind ||
+            die "linht-m33: the module does not take SAI1"
+    fi
+    if [ "$(cat $RPROC/state)" != running ] || [ "$(cat $RPROC/firmware)" != "$M33FW" ]; then
+        [ "$(cat $RPROC/state)" != running ] || m33_stop
+        echo "$M33FW" > "$RPROC/firmware"
+        echo start > "$RPROC/state"
+    fi
+    # imx93-lpm sets the clock of the M33 only at a change of its mode:
+    # after a boot it runs at 24 MHz until then
+    clk=/sys/kernel/debug/clk/m33_root/clk_rate
+    lpm=/sys/devices/platform/imx93-lpm/mode
+    if [ -r "$clk" ] && [ "$(cat $clk)" = 24000000 ] && [ -w "$lpm" ]; then
+        case $(cat $lpm) in
+        *" OD "*) echo 1 > "$lpm"; echo 0 > "$lpm" ;;
+        *" ND "*) echo 0 > "$lpm"; echo 1 > "$lpm" ;;
+        esac
+    fi
+    modprobe rpmsg_char 2>/dev/null || true
+    i=0
+    while [ ! -e /dev/rpmsg0 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -e /dev/rpmsg0 ] || die "linht-m33: no /dev/rpmsg0 from the firmware"
+    say "SAI1 and the M33 for the backend linht-m33"
+}
+
+# SAI1 back to fsl-sai (the ALSA card), the M33 stopped if it runs our
+# firmware
+m33_release() {
+    if [ "$(cat $RPROC/state 2>/dev/null)" = running ] &&
+       [ "$(cat $RPROC/firmware)" = "$M33FW" ]; then
+        m33_stop
+    fi
+    [ "$(sai_driver)" = linht-m33 ] || return 0
+    echo "$SAI" > /sys/bus/platform/drivers/linht-m33/unbind
+    echo > "$SAIDEV/driver_override"
+    echo "$SAI" > /sys/bus/platform/drivers/fsl-sai/bind ||
+        die "SAI1 does not go back to fsl-sai"
+    # the sound card comes back through the deferred probe of the card
+    i=0
+    while [ ! -e /proc/asound/SX1255 ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    say "SAI1 back to the ALSA card"
+}
+
+cmd_radio_owner() {
+    need_root
+    case ${1:-} in
+    start)
+        ! unit_known "$PROXY" || systemctl stop "$PROXY"
+        if [ "$(radio_backend)" = linht-m33 ]; then
+            m33_take
+        else
+            m33_release
+        fi ;;
+    stop)
+        m33_release
+        if unit_known "$PROXY" && systemctl is-enabled -q "$PROXY" 2>/dev/null; then
+            systemctl start --no-block "$PROXY"
+        fi ;;
+    *) die "radio-owner start | stop" ;;
+    esac
+}
+
+case ${1:-} in
+radio-owner) shift; cmd_radio_owner "$@" ;;
+role-apply) cmd_role_apply ;;
+install) shift; cmd_install "$@" ;;
+on) cmd_on ;;
+off) cmd_off ;;
+enable) cmd_enable ;;
+disable) cmd_disable ;;
+status) cmd_status ;;
+merge-levels) shift; [ $# -eq 2 ] || die "merge-levels INI TEMPLATE"; merge_levels "$1" "$2" ;;
+*) sed -n '4,39p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

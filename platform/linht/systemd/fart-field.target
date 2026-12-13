@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# "FART test mode" of a LinHT handheld: fartd, the field logger and the
+# field UI. Units that belong to the mode have PartOf=fart-field.target
+# and WantedBy=fart-field.target. Use "fart-mode on|off".
+[Unit]
+Description=FART test mode
+Wants=fartd.service fart-field-log.service fart-field-ui.service
+Conflicts=linht-gui-test.service
+After=multi-user.target
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# boot.scr for the M33 front end of FART: adds the reserved DDR region
+# m33-shm (8 MiB at 0xa4220000, no-map, compatible "linht,m33-shm") to the
+# device tree of the LinHT image before the kernel starts. Only an image
+# whose device tree lacks the node needs it: meta-linht-hardware has the
+# same node in sbc-mcm-imx93.dts.
+#
+# U-Boot of the LinHT image runs boot.scr from the FAT boot partition
+# (mmc 0:1) when it is there. Without boot.scr U-Boot boots Image and
+# ${fdtfile} unchanged, so deleting boot.scr undoes everything.
+#
+#   m33shm.once  on the boot partition: the region for this one boot, with
+#                panic=10, and the file is deleted before the kernel
+#                starts, so the next boot is the original one
+#   m33shm.on    on the boot partition: the region at every boot, until
+#                the file is deleted
+#
+# Built with: mkimage -A arm64 -O linux -T script -C none -n m33shm -d boot-m33shm.txt boot.scr
+setenv shm no
+if test -e mmc 0:1 m33shm.once; then
+	fatrm mmc 0:1 m33shm.once
+	setenv shm yes
+	setenv bootargs "${bootargs} panic=10"
+fi
+if test -e mmc 0:1 m33shm.on; then
+	setenv shm yes
+fi
+echo "boot.scr: ${image} with ${fdtfile}, m33-shm ${shm}"
+load mmc 0:1 ${loadaddr} ${image}
+load mmc 0:1 ${fdt_addr_r} ${fdtfile}
+if test "${shm}" = yes; then
+	fdt addr ${fdt_addr_r}
+	fdt resize 0x1000
+	fdt mknode /reserved-memory m33-shm@a4220000
+	fdt set /reserved-memory/m33-shm@a4220000 compatible "linht,m33-shm"
+	fdt set /reserved-memory/m33-shm@a4220000 reg <0x0 0xa4220000 0x0 0x800000>
+	fdt set /reserved-memory/m33-shm@a4220000 no-map
+fi
+booti ${loadaddr} - ${fdt_addr_r}

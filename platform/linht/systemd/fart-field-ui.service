@@ -1,0 +1,37 @@
+[Unit]
+Description=FART field UI on the LinHT display and keypad
+Documentation=file:/opt/fart/share/field-ui/README.md
+PartOf=fart-field.target
+After=fartd.service fart-field-log.service
+Conflicts=linht-gui-test.service
+# The UI also works without fartd or the logger: it shows them as missing.
+
+[Service]
+Type=simple
+ExecStart=/opt/fart/bin/fart-field-ui
+Restart=on-failure
+RestartSec=2
+# Below the PHY: fartd needs the CPU more than the display.
+Nice=10
+# Root: DRM, the keypad evdev device, the fartd socket, ping on radio0,
+# the green LED (one GPIO line, liblinht-ctrl: the link state). It never
+# opens the radio, the red LED (the RF path helper), SPI or I2C devices.
+ProtectSystem=strict
+# /etc/fart: the SET screen writes /etc/fart/radio.ini (fartd.ini
+# includes it), the keys ui_link and charge of /etc/fart/link.conf, the
+# lines callsign, address and [auth] mode of fartd.ini, and a new station
+# key (station.key, the old one as station.key.old), and role.ini of SET,
+# Role. /etc/systemd/network: SET, Role runs "fart-mode role-apply", which
+# writes the drop-in of the USB network for the role.
+ReadWritePaths=-/var/lib/fart-field /tmp -/etc/fart -/etc/systemd/network
+# The PA test (fart-pa-test@.service) and the field test
+# (fart-field-test@.service): the UI writes their confirm, antenna and stop
+# files and reads their status there; the directories stay between runs.
+# /run/fart-field-ui/link: the link of the UI is on (it stays on over a
+# restart of the UI, not over a boot).
+RuntimeDirectory=fart-patest fart-ftest fart-field-ui
+RuntimeDirectoryPreserve=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=fart-field.target

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The web UI of FART (fart-web, tools/web/README.md) on the LinHT, on port
+# 8017 of every interface (the laptop on USB reaches it at
+# http://ADDRESS-OF-THE-UNIT:8017/). The installer does not enable it:
+# "systemctl enable --now fart-web" switches it on. It writes /etc/fart and restarts fartd, so it
+# runs as root, and it has no login: anyone who reaches its port controls
+# the transmitter. The radio side is closed: fart-web drops the connections
+# that run over radio0, unless FART_WEB_OPTS=--allow-radio opens it to every
+# station of the radio network. The PA lock is changed only on the unit
+# itself, in the field UI.
+[Unit]
+Description=FART web UI (fart-web)
+After=fartd.service
+
+[Service]
+Type=simple
+Environment=FART_WEB_LISTEN=0.0.0.0:8017
+Environment=FART_WEB_OPTS=
+ExecStart=/usr/bin/python3 -I /opt/fart/bin/fart-web --listen ${FART_WEB_LISTEN} $FART_WEB_OPTS
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

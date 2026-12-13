@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Two-unit field test of the LinHT (the operator's manual, chapter "The field test").
+# %i is the schedule: quick, full or all. The field UI starts it (TEST, 8) and
+# stops it with "systemctl stop" (side button held 1.5 s). The runner owns
+# fartd for the test; at the end the idle station starts again.
+[Unit]
+Description=FART two-unit field test (%i)
+Conflicts=fartd.service fart-pa-test@dry.service fart-pa-test@real.service
+After=fartd.service linht-chargerd.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+# SAI1 (and the M33) to the backend of fartd.ini and radio.ini (SET,
+# Backend), the one that the runner writes into the ini of its fartd
+ExecStartPre=/opt/fart/bin/fart-mode radio-owner start
+ExecStart=/usr/bin/python3 -u /opt/fart/bin/fart-field-test run --schedule %i
+# The runner sends WATCHDOG=1 at least every 0.5 s while it works.
+WatchdogSec=60
+# The PA enable line low again after a crash, only when the configuration
+# allows the PA at all (fart-field-test safe-exit, never on the bench).
+ExecStopPost=-/usr/bin/python3 /opt/fart/bin/fart-field-test safe-exit
+# After a crash the status file still says it runs: mark it for the UI.
+ExecStopPost=-/bin/sed -i -e "s/\"state\":\"\\(running\\|waiting\\|starting\\)\"/\"state\":\"failed\"/" -e "s/\"reason\":\"\"/\"reason\":\"test process ended\"/" /run/fart-ftest/status.json
+ExecStopPost=-/bin/systemctl start --no-block fartd.service
+# /run/fart: control socket of the test's fartd (fartd.service removed it
+# when it stopped). /run/fart-ftest: status for the UI, kept after the end.
+RuntimeDirectory=fart fart-ftest
+RuntimeDirectoryPreserve=yes
+StateDirectory=fart-ftest
+WorkingDirectory=/run/fart
+# mixed: SIGTERM to the runner only; it stops fartd itself, sends the stop
+# to the other unit and plays the end melody (control-group killed sox).
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=no
+Nice=-5

@@ -1,0 +1,20 @@
+# dhcpcd hook (/etc/dhcpcd.exit-hook, or a file in the hooks directory
+# of dhcpcd): gives the hotspot the IPv6 prefix that the upstream network
+# delegated with DHCPv6-PD, so that its clients get their prefixes of it.
+# dhcpcd sources the file, so it has no #! line and no exit. Needs
+# "ia_pd 1" in dhcpcd.conf. The hotspot routes the pool to its radio by
+# itself (fartctl pool6).
+FART_CTL=${FART_CTL:-/run/fart/fartd-ap.ctl}
+# reason and new_delegated_dhcp6_prefix come from dhcpcd
+# shellcheck disable=SC2154
+case "$reason" in
+DELEGATED6 | BOUND6 | RENEW6 | REBIND6 | REBOOT6)
+    for p in $new_delegated_dhcp6_prefix; do
+        /opt/fart/bin/fartctl -s "$FART_CTL" pool6 "$p" 64
+        break
+    done
+    ;;
+EXPIRE6 | RELEASE6 | STOP6)
+    /opt/fart/bin/fartctl -s "$FART_CTL" pool6 off
+    ;;
+esac

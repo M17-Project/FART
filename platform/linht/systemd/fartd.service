@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FART station daemon on the LinHT handheld. Started and stopped with
+# fart-field.target ("fart-mode on|off"). See the operator's
+# manual, chapter "First start", section "What starts at boot".
+[Unit]
+Description=FART station daemon (fartd)
+PartOf=fart-field.target
+# fartd controls the RF path through fart-linht-ctl. Stop the stock GUI
+# while fartd runs, because both use the same hardware. The I/Q samples
+# come straight from the PCM devices (backend alsa), so the stock
+# linht-zmq-proxy must not run: "fart-mode radio-owner" stops it.
+After=linht-zmq-proxy.service
+# The RF path helper asks linht-chargerd for a quiet lease (charger in
+# HIZ). Ordering only, the helper continues without the daemon.
+After=linht-chargerd.service
+Conflicts=linht-gui-test.service
+
+[Service]
+Type=simple
+ExecStartPre=/opt/fart/bin/fart-mode radio-owner start
+# fartd finds fart-uplink ([net] netfilter_cmd, the NAT of the roles
+# client and hotspot) in this PATH.
+Environment=PATH=/opt/fart/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/opt/fart/bin/fartd -c /etc/fart/fartd.ini
+ExecStopPost=/opt/fart/bin/fart-mode radio-owner stop
+# The NAT table of a fartd that did not end by itself ([station] name of
+# fartd.ini). "-": an image without nft has no table to remove.
+Environment=FART_NAME=linht
+ExecStopPost=-/opt/fart/bin/fart-uplink stop
+# /run/fart holds the control socket /run/fart/fartd.ctl.
+RuntimeDirectory=fart
+RuntimeDirectoryMode=0755
+# /var/lib/fart holds the TX DC pairs (tx_dc_store) and the auth state.
+StateDirectory=fart
+WorkingDirectory=/run/fart
+Restart=on-failure
+RestartSec=5
+# SIGTERM: fartd sends its LEAVE frames, un-keys and exits. mixed: the
+# signal goes to fartd only. With control-group the RF path helper got it
+# too, went to receive state and exited, and fartd could not key its
+# LEAVE. The helper goes to receive state on its own when fartd is gone;
+# whatever is left of the unit gets SIGKILL after fartd has exited.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=10
+# Above the UI and the logger: a late block is a lost frame.
+Nice=-5
+
+[Install]
+WantedBy=fart-field.target

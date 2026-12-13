@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FART station daemon on a Raspberry Pi with the SX1255 HAT. See the
+# operator's manual, chapter "Raspberry Pi with the SX1255 HAT".
+[Unit]
+Description=FART station daemon (fartd)
+# the PCM devices of the HAT (overlay sx1255-hat) come with the sound card
+Wants=sound.target network.target
+After=sound.target network.target
+
+[Service]
+Type=simple
+# fartd finds fart-uplink ([net] netfilter_cmd, the NAT of the roles
+# client and hotspot) in this PATH.
+Environment=PATH=/opt/fart/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/opt/fart/bin/fartd -c /etc/fart/fartd.ini
+# fart-uplink stop removes the NAT table of a fartd that did not end by
+# itself. It finds the table by FART_NAME, the [station] name of fartd.ini.
+Environment=FART_NAME=rpi
+ExecStopPost=-/opt/fart/bin/fart-uplink stop
+# /run/fart holds the control socket /run/fart/fartd.ctl.
+RuntimeDirectory=fart
+RuntimeDirectoryMode=0755
+StateDirectory=fart
+WorkingDirectory=/run/fart
+Restart=on-failure
+RestartSec=5
+# On SIGTERM fartd sends its LEAVE frames, un-keys and exits. With mixed
+# the signal goes to fartd only, and the RF path helper goes to receive
+# state on its own when fartd is gone.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

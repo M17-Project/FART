@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Link mode: a quiet lease of linht-chargerd for the whole session, so that
+# charging stays disabled with the charger in the high-impedance state
+# (HIZ) and adds no noise to the receiver while a laptop
+# powers the unit (charge = no in /etc/fart/link.conf; with charge = yes
+# the unit is skipped). The unit then runs from its battery.
+# linht-chargerd keeps its limits on USB: no lease below 25 %, all leases
+# end at 20 % and charging resumes, new leases from 40 %. The client exits
+# when the lease is refused or ended; it tries again every 2 minutes.
+# The client is the one of the image (/usr/bin) or the one that the
+# installer brings when the image has none (/usr/local/bin). systemd finds
+# a command without a path in its fixed search path, /usr/local/bin first.
+[Unit]
+Description=FART link mode charger high-impedance lease
+PartOf=fart-link.target
+After=linht-chargerd.service
+ConditionPathExists=|/usr/bin/linht-chargerd
+ConditionPathExists=|/usr/local/bin/linht-chargerd
+
+[Service]
+Type=simple
+ExecCondition=/usr/bin/python3 /opt/fart/bin/fart-link want-quiet
+ExecStart=linht-chargerd quiet 0
+Restart=always
+RestartSec=120
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=fart-link.target

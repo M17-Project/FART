@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Standalone PA test of the LinHT (the operator's manual, chapter "The LinHT
+# hardware", section "Standalone PA test in detail").
+# %i is the mode: dry (PA never enabled) or real (PA steps). The field UI
+# starts it ("PA test" on the TEST screen) and stops it with
+# "systemctl stop". The real mode also needs /run/fart-patest/confirm,
+# written by the UI after its questions (antenna on, USB off), not older
+# than 120 s.
+[Unit]
+Description=FART standalone PA test (%i)
+# The test runs its own fartd with a configuration in /run/fart-patest:
+# the normal station must not run, and if anything starts it, the test
+# stops (and its safe exit runs).
+Conflicts=fartd.service
+After=fartd.service linht-chargerd.service
+
+[Service]
+Type=simple
+ExecStartPre=/opt/fart/bin/fart-mode radio-owner start
+ExecStart=/opt/fart/bin/fart-pa-test --mode %i --config /etc/fart/pa-test.conf
+# After a normal end, a stop or a crash of the test or of fartd: drive the
+# PA enable line low (fartd and its helper are gone by now, the whole
+# control group is stopped first), then give the radio back to the normal
+# station.
+ExecStopPost=-/opt/fart/bin/fart-pa-safe
+# After a crash the status file still says "running": mark it, so that the
+# field UI shows the end.
+ExecStopPost=-/bin/sed -i -e "s/\"state\":\"running\"/\"state\":\"failed\"/" -e "s/\"reason\":\"\"/\"reason\":\"test process ended\"/" /run/fart-patest/status.json
+ExecStopPost=-/bin/systemctl start --no-block fartd.service
+RuntimeDirectory=fart-patest
+RuntimeDirectoryPreserve=yes
+StateDirectory=fart-patest
+KillMode=control-group
+KillSignal=SIGTERM
+# The test stops fartd (up to 8 s) and drives the line low on SIGTERM.
+TimeoutStopSec=20
+Restart=no
+Nice=-5

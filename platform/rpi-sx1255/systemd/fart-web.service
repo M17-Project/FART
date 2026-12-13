@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The web UI of FART (fart-web) on port 8017. It writes /etc/fart and
+# restarts fartd, so it runs as root, and it has no login: see the
+# operator's manual, chapter "Raspberry Pi with the SX1255 HAT", section
+# "Web UI", before the Pi goes into a network that you do not trust. The
+# radio side is closed: fart-web drops the connections that run over
+# radio0, unless FART_WEB_OPTS=--allow-radio opens it to every station of
+# the radio network. To listen on the Pi only (for a web server with TLS
+# and a login in front): "systemctl edit fart-web" with
+#   [Service]
+#   Environment=FART_WEB_LISTEN=127.0.0.1:8017
+[Unit]
+Description=FART web UI (fart-web)
+After=fartd.service
+
+[Service]
+Type=simple
+Environment=FART_WEB_LISTEN=0.0.0.0:8017
+Environment=FART_WEB_OPTS=
+ExecStart=/usr/bin/python3 -I /opt/fart/bin/fart-web --listen ${FART_WEB_LISTEN} $FART_WEB_OPTS
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
