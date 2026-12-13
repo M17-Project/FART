@@ -1,0 +1,957 @@
+# All of CI in one workflow, so that one run shows the whole job graph:
+#
+#   ci-image, changes --+--> build (gcc, clang, asan-ubsan) --+--> sim-p11, sim-p1 --+--> package, package-rpi
+#                       |                                     +--> wireshark --------+    (master, tag, dispatch)
+#                       +--> fe-m33     the front end and the LinHT firmware for the Cortex-M33
+#                       +--> kmod       linht-m33.ko for the kernel of the LinHT image --> package
+#                       +--> fe-32bit   the front end tests on a 32 bit target
+#                       +--> reuse      licence and copyright of every file
+#                       +--> brand, manual, readme-figures (the documents; manual also builds
+#                                   the getting started guide against the manual)
+#   ci-image, changes and every job between them and the packages --> ci
+#   release-tag, package, package-rpi, brand, manual --> release (release tag, dispatch with a tag)
+#
+# master is protected and takes only a pull request whose check ci passed.
+# ci is the only required check: it waits for the other jobs of a pull
+# request and fails when one of them failed or was cancelled, so the list
+# of required checks stays the same when a job is added, renamed or split.
+# The workflow runs for pull requests, for pushes to master and release
+# tags, and on dispatch, so a branch is built once, for its pull request,
+# and not a second time for its push.
+#
+# A pull request runs a job only when the files that the job reads
+# changed (the filters of the job changes), and reuse always. A change of
+# this file or of the scripts in .github/ runs every job. On master, on a
+# release tag and on dispatch every job always runs, so a job that a pull
+# request skipped is tested at the latest when the pull request lands.
+#
+# The jobs build, fe-m33, fe-32bit and reuse run in a prebuilt image, and sim,
+# wireshark and the documents pull theirs. The job ci-image builds and
+# pushes an image to ghcr.io/OWNER/REPO/NAME only when its Dockerfile
+# changes (.github/ci-image.sh), so the other runs install nothing. A pull
+# request from a fork cannot push: when it changes a Dockerfile, its jobs
+# install the packages or build the image themselves, as before.
+#
+# A release is a tag vYYYY.MM.DD (vYYYY.MM.DD-N for another release of the
+# same day) on master, the first public one v2026.12.13 (CONTRIBUTING.md). Its push runs the whole graph, and the
+# job release publishes the GitHub release with the two installers (LinHT
+# and Raspberry Pi), the getting started guide, the manual and the brand
+# guide (scripts/release.py).
+# A dispatch with release_tag builds the same files as the artifact
+# release-dry-run and publishes nothing.
+#
+# Runners: every job runs on ubuntu-latest of GitHub, unless the
+# repository variable FART_RUNNER names other runners as JSON, a label
+# ("ubuntu-24.04") or a list of labels (["self-hosted","fart"]). A pull
+# request from a fork always gets ubuntu-latest, so that its code never
+# runs on a machine of the team. Self-hosted runners may share one Docker
+# daemon: every Docker job tags its image with the run id, the attempt
+# and the job, so that two runs never use each other's image, and on a
+# self-hosted runner it ends with .github/docker-cleanup.sh. Fork pull
+# requests get no secrets (the workflow uses only the token of the run)
+# and a read-only token.
+name: ci
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Dry run of a release: build its files with this tag (vYYYY.MM.DD[-N]) as the artifact release-dry-run, publish nothing"
+        type: string
+        default: ""
+
+# packages: read for the pull of the images from ghcr.io.
+permissions:
+  contents: read
+  packages: read
+
+# A new push to the same branch cancels the old run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The prebuilt images of the jobs (.github/ci-image.sh): ci for build,
+  # fe-m33, fe-32bit and reuse, latex for the documents and sim for sim and
+  # wireshark. Each output is the image to pull, or empty when it is missing
+  # and this run cannot push it (a pull request from a fork).
+  ci-image:
+    # The runner of every job (see the top of this file); the other jobs
+    # take it with the alias *runner.
+    runs-on: &runner ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.FART_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ci: ${{ steps.images.outputs.ci }}
+      latex: ${{ steps.images.outputs.latex }}
+      sim: ${{ steps.images.outputs.sim }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Images
+        id: images
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          PUSH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: .github/ci-image.sh ensure ci latex sim
+
+  # Which jobs a pull request needs: each filter lists the files that its
+  # job reads, and a job of a pull request runs only when one of them
+  # changed. The filter workflow (this file and the scripts in .github/) is
+  # part of every other filter. A push to master, a release tag and a
+  # dispatch run every job whatever the filters say, and a tag skips this
+  # job. paths-filter compares a pull request with its base and a push
+  # with the previous head of the branch. A paths filter under "on:" cannot
+  # do this, because it would skip the whole workflow and with it the
+  # required check ci.
+  #
+  # A new document gets a filter here with *workflow, the sources of the
+  # document, docs/style/** and docker/latex.Dockerfile, an output, the same
+  # condition on its job as manual has, and its job in the needs of ci.
+  changes:
+    if: github.ref_type != 'tag'
+    runs-on: *runner
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      build: ${{ steps.filter.outputs.build }}
+      fe_m33: ${{ steps.filter.outputs.fe_m33 }}
+      kmod: ${{ steps.filter.outputs.kmod }}
+      fe_32bit: ${{ steps.filter.outputs.fe_32bit }}
+      sim: ${{ steps.filter.outputs.sim }}
+      wireshark: ${{ steps.filter.outputs.wireshark }}
+      brand: ${{ steps.filter.outputs.brand }}
+      manual: ${{ steps.filter.outputs.manual }}
+      readme: ${{ steps.filter.outputs.readme }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            workflow: &workflow
+              - ".github/workflows/ci.yml"
+              - ".github/*.sh"
+            # The whole tree that CMake builds and ctest tests, with the
+            # scripts and configurations that the tests run and the manual
+            # chapters that doc_reference and field_ui_screens check.
+            build:
+              - *workflow
+              - "docker/ci.Dockerfile"
+              - "docker/ci-packages.sh"
+              - "CMakeLists.txt"
+              - "cmake/**"
+              - "src/**"
+              - "include/**"
+              - "tests/**"
+              - "tools/**"
+              - "platform/**"
+              - "scripts/**"
+              - "configs/**"
+              - "third_party/**"
+              - "docs/manual-operator/**"
+            # scripts/fe-m33/build.sh and the M33 firmware: the front end
+            # library, its headers and the firmware with its SDK pins.
+            fe_m33:
+              - *workflow
+              - "docker/ci.Dockerfile"
+              - "docker/ci-packages.sh"
+              - "src/phy/fe/**"
+              - "include/**"
+              - "scripts/fe-m33/**"
+              - "platform/linht/m33/**"
+            # linht-m33.ko: the module, the pins of the kernel of the image
+            # and the script that builds both, and the image it runs in.
+            kmod:
+              - *workflow
+              - "docker/linht-kmod.Dockerfile"
+              - "platform/linht/m33/kmod/**"
+            # The front end tests and fart-phytest for 32 bit x86: the PHY
+            # with what it links, and every CMake file, because the job
+            # configures the whole tree.
+            fe_32bit:
+              - *workflow
+              - "docker/ci.Dockerfile"
+              - "docker/ci-packages.sh"
+              - "**/CMakeLists.txt"
+              - "**/*.cmake"
+              - "cmake/**"
+              - "src/phy/**"
+              - "src/dsp/**"
+              - "src/mac/**"
+              - "include/**"
+              - "third_party/**"
+              - "scripts/phy/**"
+              - "tests/phy/**"
+              - "tools/phytest/**"
+            # scripts/sim-docker.sh builds the tree in the sim image and
+            # runs fartd (the core, Monocypher and the radio backends of the
+            # platforms), fart-channeld, fartctl, fart-keygen, fart-macsim,
+            # fart-phytest and fart-fe with the configurations of configs/.
+            sim:
+              - *workflow
+              - "docker/sim.Dockerfile"
+              - "scripts/sim-docker.sh"
+              - "scripts/sim-run.py"
+              - "scripts/udp-flow.py"
+              - "scripts/phy/**"
+              - "CMakeLists.txt"
+              - "cmake/**"
+              - "src/**"
+              - "include/**"
+              - "third_party/**"
+              - "configs/**"
+              - "tools/CMakeLists.txt"
+              - "tools/channeld/**"
+              - "tools/fartctl/**"
+              - "tools/keygen/**"
+              - "tools/sim/**"
+              - "tools/phytest/**"
+              - "tools/fe/**"
+              - "tools/wireshark/fart.lua"
+              - "platform/**/CMakeLists.txt"
+              - "platform/**/*.cmake"
+              - "platform/linht/backends/**"
+              - "platform/linht/m33/*"
+            # scripts/test-wireshark.sh: the dissector against fart-macsim
+            # and two fartd, and hc-sample with the header compression.
+            wireshark:
+              - *workflow
+              - "docker/sim.Dockerfile"
+              - "scripts/test-wireshark.sh"
+              - "scripts/phy/**"
+              - "CMakeLists.txt"
+              - "cmake/**"
+              - "src/**"
+              - "include/**"
+              - "third_party/**"
+              - "tools/CMakeLists.txt"
+              - "tools/channeld/**"
+              - "tools/fartctl/**"
+              - "tools/keygen/**"
+              - "tools/sim/**"
+              - "tools/wireshark/**"
+              - "tests/net/**"
+              - "platform/**/CMakeLists.txt"
+              - "platform/**/*.cmake"
+              - "platform/linht/backends/**"
+              - "platform/linht/m33/*"
+            # The PDF jobs: the sources of the document, the shared style,
+            # the LaTeX image, the Makefile with the targets and, for a
+            # document with generated parts, the files those parts are made
+            # from.
+            brand:
+              - *workflow
+              - "Makefile"
+              - "docs/brand/**"
+              - "docs/style/**"
+              - "docker/latex.Dockerfile"
+            manual:
+              - *workflow
+              - "Makefile"
+              - "docs/manual-operator/**"
+              - "docs/getting-started/**"
+              - "docs/style/**"
+              - "docker/latex.Dockerfile"
+              - "src/daemon/*.def"
+              - "tools/fartctl/*.def"
+              - "platform/linht/field-ui/**"
+              - "platform/linht/configs/fartd.ini"
+            readme:
+              - *workflow
+              - "Makefile"
+              - "docs/readme/**"
+              - "docs/images/readme-*"
+              - "docs/style/**"
+              - "docker/latex.Dockerfile"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: [ci-image, changes]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.build == 'true') }}
+    runs-on: *runner
+    # A fresh container of the CI image for every job, so a self-hosted
+    # runner keeps no state between builds. Without the image (a fork that
+    # changes it) a clean Ubuntu 26.04, and the job installs the packages.
+    # The runner logs in only with a password, so none is given for Ubuntu.
+    container: &ci-container
+      image: ${{ needs.ci-image.outputs.ci || 'ubuntu:26.04' }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ needs.ci-image.outputs.ci && github.token || '' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc
+            cc: gcc
+            build_type: RelWithDebInfo
+            cflags: -Werror
+            ldflags: ""
+            remove: ""
+          # clang builds without libsystemd: the LinHT charger client and
+          # the field UI then take their fallback without sd-bus, which
+          # must pass the same tests.
+          - name: clang
+            cc: clang
+            build_type: RelWithDebInfo
+            cflags: -Werror
+            ldflags: ""
+            remove: libsystemd-dev
+          - name: asan-ubsan
+            cc: gcc
+            build_type: Debug
+            cflags: -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
+            ldflags: -fsanitize=address,undefined
+            remove: ""
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install packages
+        if: needs.ci-image.outputs.ci == ''
+        run: sh docker/ci-packages.sh
+
+      - name: Remove packages
+        if: matrix.remove != ''
+        run: dpkg -r ${{ matrix.remove }}
+
+      # The archive of 3GPP TS 38.212 that the build downloads for the
+      # base graph of the LDPC code (src/phy/CMakeLists.txt).
+      - name: Cache the specification
+        uses: actions/cache@v6
+        with:
+          path: build/spec
+          key: spec-38212-f20
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_C_FLAGS="${{ matrix.cflags }}" \
+            -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.ldflags }}"
+
+      - name: Build
+        run: ninja -C build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)"
+
+      - name: Upload the test log
+        if: failure()
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ctest-${{ matrix.name }}
+          path: build/Testing/Temporary/
+          retention-days: 7
+
+      # The container runs as root and the workspace is a directory of the
+      # runner user on the host, which the runner created. A self-hosted
+      # runner keeps the workspace for the next job.
+      - name: Restore workspace ownership
+        if: always() && runner.environment == 'self-hosted'
+        run: chown -R "$(stat -c %u:%g "$RUNNER_TEMP")" "$GITHUB_WORKSPACE"
+
+  # The receiver front end (src/phy/fe) as the firmware of the Cortex-M33
+  # of the LinHT builds it: single precision FPU, hard float, -Werror
+  # with -Wdouble-promotion and -Wfloat-conversion, no allocator, stdio or
+  # soft double routine in the objects. The log shows the size of the
+  # code against the code TCM and the memory of each front end.
+  fe-m33:
+    needs: [ci-image, changes]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.fe_m33 == 'true') }}
+    runs-on: *runner
+    container: *ci-container
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install packages
+        if: needs.ci-image.outputs.ci == ''
+        run: sh docker/ci-packages.sh
+
+      # The SDK parts that fetch-sdk.sh clones at their pinned tags.
+      - name: Cache the SDK parts
+        uses: actions/cache@v6
+        with:
+          path: build/m33-sdk
+          key: m33-sdk-${{ hashFiles('platform/linht/m33/firmware/fetch-sdk.sh') }}
+
+      - name: Cross build and size
+        run: scripts/fe-m33/build.sh build/fe-m33
+
+      # fart-m33.elf, the front end firmware of the LinHT M33, with the
+      # parts of the NXP SDK fetched at their pinned tags.
+      - name: LinHT M33 firmware
+        run: make -C platform/linht/m33/firmware
+
+      # The container runs as root and the workspace is a directory of the
+      # runner user on the host, which the runner created. A self-hosted
+      # runner keeps the workspace for the next job.
+      - name: Restore workspace ownership
+        if: always() && runner.environment == 'self-hosted'
+        run: chown -R "$(stat -c %u:%g "$RUNNER_TEMP")" "$GITHUB_WORKSPACE"
+
+  # linht-m33.ko for the kernel of the LinHT image, without a unit
+  # (platform/linht/m33/kmod/build.sh): the kernel of kernel.conf as its
+  # Yocto recipe builds it, up to vmlinux for the CRCs of the exported
+  # symbols, then the module, whose vermagic must be the release of the
+  # image. The kernel build takes long, so its tree for modules is cached
+  # by the pins, and the sources and objects are removed after it. The
+  # package job puts the module into the LinHT installer.
+  kmod:
+    needs: [changes]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.kmod == 'true') }}
+    runs-on: *runner
+    timeout-minutes: 120
+    env:
+      KMOD_IMAGE: fart-linht-kmod:${{ github.run_id }}-${{ github.run_attempt }}-kmod
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the kernel module image
+        run: docker build -f docker/linht-kmod.Dockerfile -t "$KMOD_IMAGE" docker
+
+      - name: Cache the kernel tree for modules
+        id: kernel
+        uses: actions/cache@v6
+        with:
+          path: build/kmod/kernel
+          key: linht-kmod-kernel-${{ hashFiles('platform/linht/m33/kmod/kernel.conf', 'platform/linht/m33/kmod/build.sh', 'docker/linht-kmod.Dockerfile') }}
+
+      - name: Kernel of the image
+        if: steps.kernel.outputs.cache-hit != 'true'
+        run: |
+          make -C platform/linht/m33/kmod kernel IMAGE="$KMOD_IMAGE"
+          rm -rf build/kmod/src build/kmod/obj
+
+      - name: Module
+        run: make -C platform/linht/m33/kmod module IMAGE="$KMOD_IMAGE"
+
+      # The module, and Module.symvers for a comparison of the CRCs with
+      # the modules of an image.
+      - name: Upload the module
+        if: github.event_name != 'pull_request'
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: linht-m33-kmod
+          path: |
+            build/kmod/linht-m33.ko
+            build/kmod/kernel/Module.symvers
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$KMOD_IMAGE"
+
+  # The tests of the front end (ctest fe_*) built for 32 bit x86. The
+  # library runs on the Cortex-M33 too, where long and pointers have 32
+  # bits, and a 64 bit sample index narrowed on the way passes on x86-64
+  # but not here (test_fe_events crosses 2^32 samples). SSE in place of the
+  # x87 FPU, so that a float is computed in single precision as on the
+  # M33 and the golden event streams keep their bits.
+  fe-32bit:
+    needs: [ci-image, changes]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.fe_32bit == 'true') }}
+    runs-on: *runner
+    container: *ci-container
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install packages
+        if: needs.ci-image.outputs.ci == ''
+        run: sh docker/ci-packages.sh
+
+      # The archive of 3GPP TS 38.212 for the base graph of the LDPC code,
+      # which the PHY library of some of the tests needs.
+      - name: Cache the specification
+        uses: actions/cache@v6
+        with:
+          path: build/spec
+          key: spec-38212-f20
+
+      # -Werror as in the other jobs, except for stringop-overflow: on 32
+      # bit gcc warns of memset() sizes above 2 GiB in the memory layout
+      # of the PHY (fe_mem_take() in cg_layout()), which cannot occur.
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_FLAGS="-m32 -msse2 -mfpmath=sse -Werror -Wno-error=stringop-overflow" \
+            -DFART_WITH_ALSA=OFF
+
+      # Only the programs of the front end tests: every test_fe_* and
+      # fart-phytest for fe_split.
+      - name: Build
+        run: |
+          ninja -C build fart-phytest $(ninja -C build -t targets all |
+            sed -n 's|^\(tests/phy/test_fe_[a-z0-9_]*\): C_EXECUTABLE.*|\1|p')
+          file build/tests/phy/test_fe_events | grep -q 'ELF 32-bit'
+
+      - name: Test
+        run: ctest --test-dir build -R '^fe_' --output-on-failure -j "$(nproc)"
+
+      # The container runs as root and the workspace is a directory of the
+      # runner user on the host, which the runner created. A self-hosted
+      # runner keeps the workspace for the next job.
+      - name: Restore workspace ownership
+        if: always() && runner.environment == 'self-hosted'
+        run: chown -R "$(stat -c %u:%g "$RUNNER_TEMP")" "$GITHUB_WORKSPACE"
+
+  # I/Q network simulation in the container of docker/sim.Dockerfile, in
+  # real time, so it costs minutes. Two jobs in parallel, each with 3
+  # stations and the order of the datagrams of a game-like flow: profile 11
+  # (110 kHz) with the hidden terminal and profile 1 (the default, 25 kHz)
+  # on the clean channel, about 6 and 7 minutes.
+  sim:
+    name: sim-${{ matrix.name }}
+    needs: [ci-image, changes, build]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.sim == 'true') }}
+    runs-on: *runner
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: p11
+            profile: 11
+            scenarios: clean hidden order
+          - name: p1
+            profile: 1
+            scenarios: clean order
+    env:
+      FART_SIM_IMAGE: fart-sim:${{ github.run_id }}-${{ github.run_attempt }}-sim-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Simulation image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: .github/ci-image.sh pull sim "${{ needs.ci-image.outputs.sim }}" "$FART_SIM_IMAGE"
+
+      # The archive of 3GPP TS 38.212 that the build in the container
+      # downloads (scripts/sim-docker.sh, scripts/test-wireshark.sh).
+      - name: Cache the specification
+        uses: actions/cache@v6
+        with:
+          path: build/spec
+          key: spec-38212-f20
+
+      - name: Simulation, 3 stations, profile ${{ matrix.profile }}, ${{ matrix.scenarios }}
+        run: scripts/sim-docker.sh -n 3 -p ${{ matrix.profile }} -q -o results/sim-${{ matrix.name }} ${{ matrix.scenarios }}
+
+      - name: Upload the results
+        if: failure()
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: sim-results-${{ matrix.name }}
+          path: results/
+          retention-days: 14
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$FART_SIM_IMAGE"
+
+  # The Wireshark dissector test, in the same image as sim.
+  wireshark:
+    needs: [ci-image, changes, build]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.wireshark == 'true') }}
+    runs-on: *runner
+    timeout-minutes: 20
+    env:
+      FART_SIM_IMAGE: fart-sim:${{ github.run_id }}-${{ github.run_attempt }}-wireshark
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Simulation image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: .github/ci-image.sh pull sim "${{ needs.ci-image.outputs.sim }}" "$FART_SIM_IMAGE"
+
+      # The archive of 3GPP TS 38.212 that the build in the container
+      # downloads (scripts/sim-docker.sh, scripts/test-wireshark.sh).
+      - name: Cache the specification
+        uses: actions/cache@v6
+        with:
+          path: build/spec
+          key: spec-38212-f20
+
+      - name: Wireshark dissector
+        run: scripts/test-wireshark.sh -o results/wireshark
+
+      - name: Upload the results
+        if: failure()
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: wireshark-results
+          path: results/
+          retention-days: 14
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$FART_SIM_IMAGE"
+
+  # Raspberry Pi + SX1255 HAT installer (make package-rpi): a cross build in
+  # the container of docker/rpi-pkg.Dockerfile (Debian 13), no QEMU. Docs:
+  # the operator's manual, chapter "Raspberry Pi with the SX1255 HAT".
+  package-rpi:
+    needs: [build, sim, wireshark]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))
+    runs-on: *runner
+    timeout-minutes: 45
+    env:
+      RPI_PKG_IMAGE: fart-rpi-pkg:${{ github.run_id }}-${{ github.run_attempt }}-package
+      RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the cross build image
+        run: docker build -f docker/rpi-pkg.Dockerfile -t "${{ env.RPI_PKG_IMAGE }}" docker
+
+      - name: Cache the sources
+        uses: actions/cache@v6
+        with:
+          path: build/package-rpi/src
+          key: rpi-pkg-src-${{ hashFiles('platform/rpi-sx1255/package/sources.conf', 'platform/rpi-sx1255/package/build.sh') }}
+
+      - name: Package
+        run: make package-rpi
+
+      - name: Installer contents
+        run: python3 platform/rpi-sx1255/tests/test_package.py build/package-rpi/fart-rpi-sx1255-*-aarch64.run
+
+      - name: Upload the installer
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fart-rpi-sx1255
+          path: build/package-rpi/fart-rpi-sx1255-*-aarch64.run
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$RPI_PKG_IMAGE"
+
+  # LinHT Rev C installer (make package): a cross build in the container of
+  # docker/linht-pkg.Dockerfile, no QEMU. The .run file is an artifact of
+  # the run. Docs: the operator's manual, chapter "Install on a LinHT".
+  package:
+    needs: [build, sim, wireshark, kmod]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))
+    runs-on: *runner
+    timeout-minutes: 45
+    env:
+      PKG_IMAGE: fart-linht-pkg:${{ github.run_id }}-${{ github.run_attempt }}-package
+      # The release tag, so that the version of the package is TAG-COMMIT (Makefile).
+      RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the cross build image
+        run: docker build -f docker/linht-pkg.Dockerfile -t "${{ env.PKG_IMAGE }}" docker
+
+      # The pinned sources of platform/linht/package/sources.conf, the
+      # libgpiod tarball and the SDK parts of the M33 firmware.
+      - name: Cache the sources
+        uses: actions/cache@v6
+        with:
+          path: build/package/src
+          key: linht-pkg-src-${{ hashFiles('platform/linht/package/sources.conf', 'platform/linht/package/build.sh', 'platform/linht/m33/firmware/fetch-sdk.sh') }}
+
+      - name: Installer tests (host)
+        run: python3 platform/linht/tests/test_package.py
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linht-m33-kmod
+          path: build/kmod-ci
+
+      - name: Package
+        run: make package M33_KMOD=build/kmod-ci/linht-m33.ko
+
+      - name: Installer contents (version, man pages)
+        run: python3 platform/linht/tests/test_package.py --run build/package/fart-linht-revC-*-aarch64.run
+
+      # The cross build of fart-deploy, which installs these on a unit.
+      - name: Programs for fart-deploy
+        run: |
+          make deploy-programs
+          file build/deploy/programs/* | tee /dev/stderr | grep -c "ARM aarch64" | grep -qx 3
+
+      - name: Upload the installer
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fart-linht-revC
+          path: build/package/fart-linht-revC-*-aarch64.run
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$PKG_IMAGE"
+
+  # Brand guide, logo and sticker files (LuaLaTeX in Docker, docker/latex.Dockerfile).
+  brand:
+    needs: [ci-image, changes]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.brand == 'true') }}
+    runs-on: *runner
+    timeout-minutes: 45
+    env:
+      LATEX_IMAGE: fart-latex:${{ github.run_id }}-${{ github.run_attempt }}-brand
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: LaTeX image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: .github/ci-image.sh pull latex "${{ needs.ci-image.outputs.latex }}" "$LATEX_IMAGE"
+
+      - name: Brand guide
+        run: make brand
+
+      - name: Upload the PDFs
+        if: github.event_name != 'pull_request'
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fart-brand
+          path: |
+            build/brand/fart-brand.pdf
+            build/brand/fart-sticker*.pdf
+          retention-days: 30
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$LATEX_IMAGE"
+
+  # Operator's manual (docs/manual-operator) in the same image as the brand
+  # guide, and after it the getting started guide (docs/getting-started),
+  # which names sections of the manual and fails on a section that the
+  # manual does not have. Its reference chapters are made from the tables of the code
+  # (src/daemon/*.def, tools/fartctl/*.def) and its screens of the LinHT
+  # field UI are recorded from the UI code, so those files are in its filter. The build jobs
+  # run doc_reference to check that each command, field and key has a
+  # reference entry.
+  manual:
+    needs: [ci-image, changes]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.manual == 'true') }}
+    runs-on: *runner
+    timeout-minutes: 45
+    env:
+      LATEX_IMAGE: fart-latex:${{ github.run_id }}-${{ github.run_attempt }}-manual
+      # The footer shows the version of the installer (Makefile).
+      RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: LaTeX image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: .github/ci-image.sh pull latex "${{ needs.ci-image.outputs.latex }}" "$LATEX_IMAGE"
+
+      - name: Operator's manual
+        run: make manual
+
+      - name: Upload the PDF and the man pages
+        if: github.event_name != 'pull_request'
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fart-operator-manual
+          path: |
+            build/manual/fart-operator-manual.pdf
+            build/manual/man/
+          if-no-files-found: error
+          retention-days: ${{ github.ref == 'refs/heads/master' && 90 || 30 }}
+
+      - name: Getting started guide
+        run: make getting-started
+
+      - name: Upload the guide
+        if: github.event_name != 'pull_request'
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fart-getting-started
+          path: build/getting-started/fart-getting-started.pdf
+          if-no-files-found: error
+          retention-days: ${{ github.ref == 'refs/heads/master' && 90 || 30 }}
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$LATEX_IMAGE"
+
+  # The drawings of README.md (docs/readme) in the same image. Their PNG
+  # files are stored in docs/images, because GitHub shows README images from
+  # the repository. This job builds them again and fails when the stored
+  # files are not what the sources give (make readme-figures refreshes them).
+  readme-figures:
+    needs: [ci-image, changes]
+    if: ${{ !cancelled() && !failure() && (github.event_name != 'pull_request' || needs.changes.outputs.readme == 'true') }}
+    runs-on: *runner
+    timeout-minutes: 45
+    env:
+      LATEX_IMAGE: fart-latex:${{ github.run_id }}-${{ github.run_attempt }}-readme
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: LaTeX image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: .github/ci-image.sh pull latex "${{ needs.ci-image.outputs.latex }}" "$LATEX_IMAGE"
+
+      - name: README drawings match their sources
+        run: make readme-figures-check
+
+      - name: Upload the fresh drawings
+        if: github.event_name != 'pull_request'
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: readme-figures
+          path: |
+            build/readme/readme-*.png
+            build/readme/readme-*.svg
+          retention-days: 14
+
+      - name: Clean up Docker
+        if: always() && runner.environment == 'self-hosted'
+        run: .github/docker-cleanup.sh "$LATEX_IMAGE"
+
+  # A release: the tag has the form of a release tag and, when it was
+  # pushed, its commit is on master. A dispatch with release_tag checks only
+  # the form, because it runs on any branch.
+  release-tag:
+    if: github.ref_type == 'tag' || inputs.release_tag != ''
+    runs-on: *runner
+    timeout-minutes: 5
+    env:
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Release tag
+        run: python3 scripts/release.py check "$TAG" ${{ github.ref_type == 'tag' && '--on-master' || '' }}
+
+  # The files of the release (the list is ASSETS in scripts/release.py),
+  # SHA256SUMS and the notes (docs/releases/TAG.md or generated). A tag
+  # publishes them as a GitHub release, a dispatch keeps them as an artifact.
+  release:
+    needs: [release-tag, package, package-rpi, brand, manual]
+    # brand and manual depend on changes, which a tag skips; without this
+    # condition GitHub skips release as a job behind a skipped one.
+    if: >-
+      ${{ !cancelled() && needs.release-tag.result == 'success' && needs.package.result == 'success' && needs.package-rpi.result == 'success'
+      && needs.brand.result == 'success' && needs.manual.result == 'success' }}
+    runs-on: *runner
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fart-*
+          path: build/release-artifacts
+
+      - name: Files and notes
+        run: |
+          python3 scripts/release.py assemble "$TAG" --commit "$GITHUB_SHA" \
+            --from build/release-artifacts --out build/release --notes build/release-notes.md
+          cat build/release-notes.md build/release/SHA256SUMS
+
+      - name: Keep the dry run
+        if: github.ref_type != 'tag'
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run
+          path: |
+            build/release/
+            build/release-notes.md
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: FART ${{ github.ref_name }}
+          body_path: build/release-notes.md
+          files: build/release/*
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: true
+
+  # Licence and copyright of every file (REUSE.toml, LICENSES/), checked
+  # with the REUSE tool. Any file without a licence or a copyright fails
+  # the job.
+  reuse:
+    needs: ci-image
+    runs-on: *runner
+    container: *ci-container
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install packages
+        if: needs.ci-image.outputs.ci == ''
+        run: sh docker/ci-packages.sh
+
+      - name: reuse lint
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          /opt/reuse/bin/reuse lint
+
+      - name: Restore workspace ownership
+        if: always() && runner.environment == 'self-hosted'
+        run: chown -R "$(stat -c %u:%g "$RUNNER_TEMP")" "$GITHUB_WORKSPACE"
+
+  # The one required check of master. It runs after every job of a pull
+  # request, also when one of them failed, and passes when each of them
+  # passed or was skipped by its filter, and fails when one of them failed
+  # or was cancelled. A job that was skipped because a job before it failed
+  # fails it as well, through the failed job, which ci needs too.
+  ci:
+    if: always()
+    needs: [ci-image, changes, build, fe-m33, kmod, fe-32bit, sim, wireshark, reuse, brand, manual, readme-figures]
+    runs-on: *runner
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s\n' "$NEEDS" | grep '"result"' || true
+          if printf '%s\n' "$NEEDS" | grep -Eq '"result": *"(failure|cancelled)"'; then
+            echo "a job failed or was cancelled" >&2
+            exit 1
+          fi

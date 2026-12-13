@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: CC-BY-4.0
+name: Improvement
+description: Something FART should do better or in addition.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: Why you need it
+      description: The situation in which you missed it and what it will be good for.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you propose
+      description: Short. The reason above matters more to us than the implementation.

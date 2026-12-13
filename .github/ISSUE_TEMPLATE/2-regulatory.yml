@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: CC-BY-4.0
+name: Regulatory question
+description: A rule of your country that concerns FART (band plan, bandwidth, power, identification, unattended stations).
+labels: [regulatory]
+body:
+  - type: input
+    id: country
+    attributes:
+      label: Country
+    validations:
+      required: true
+  - type: textarea
+    id: rule
+    attributes:
+      label: The rule
+      description: A link to the law, the licence conditions or the band plan, and a quotation of the paragraph that applies.
+    validations:
+      required: true
+  - type: textarea
+    id: fart
+    attributes:
+      label: What it means for FART
+      description: Which part of FART does not fit the rule, in your own words.
+    validations:
+      required: true

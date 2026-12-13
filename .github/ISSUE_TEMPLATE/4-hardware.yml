@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: CC-BY-4.0
+name: Other hardware
+description: A radio or SDR that FART could run on.
+labels: [hardware]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: The name of the radio or SDR, with a link.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why FART could run on it
+      description: The transceiver chip, its interface to the host computer, the sample rates and the RF path.
+    validations:
+      required: true
+  - type: textarea
+    id: hw
+    attributes:
+      label: Hardware for the development team
+      description: If we agree that it can work, we need the hardware to develop and test on, either as a donation to the M17 Foundation or sent to the team after we agree on it. Say whether you could help with that.
