@@ -1,0 +1,43 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against README.md (Regulatory note), src/daemon/config_keys.def ([mac] hello_interval_ms,
+% [hotspot] beacon_mode, open, [safety] tx_enable, idle_tx_timeout_s), platform/rpi-sx1255/configs/
+% fartd.ini (430 to 440 MHz in the helper, tx_enable = no) and the section "Roles and the law" of
+% the manual.
+\section{Rules on the air}\label{gs:air}
+
+\FART{} gives you the tools, and you as the operator are responsible for every transmission of your
+station. The amateur radio rules differ from country to country, so read the rules of your licence
+before the first transmission. We are not lawyers, and this chapter only lists what \FART{} does
+about the points that the rules usually cover:
+
+\begin{itemize}
+\item Identification. Every station sends its callsign in a HELLO frame every 10\,s and in its
+  LEAVE frames when it stops. A hotspot also names itself in its BEACON, and a silent hotspot, which
+  sends nothing until a client asks, can add an identification BEACON every 600\,s
+  (\val{silent-id}).
+\item No encryption. \FART{} never encrypts, so anybody can read what a station sends. The traffic that your programs put into \file{radio0} can of course be encrypted
+  by the programs themselves (\prog{ssh}, HTTPS), and whether that is allowed on the air is a question
+  of your national rules, which \FART{} does not answer for you.
+\item Bandwidth and frequency. A profile of the 25\,kHz class occupies at most 22.3\,kHz and fits a 25\,kHz channel
+  in the digital part of the band plan, for example 438.100\,MHz in IARU Region 1. A profile of the
+  110\,kHz class occupies about 110\,kHz and needs a segment that allows that bandwidth, which not every band plan
+  has. The helper of the HAT transmits only between 430 and 440\,MHz with the whole signal inside,
+  and the band plans and the allowed bandwidths differ by country.
+\item Power. Use the lowest level that does the job, and on the LinHT open the PA lock only with an
+  antenna or a dummy load attached.
+\item Unattended operation. A station whose transmitter is on answers other stations also when
+  nobody sits next to it. Many countries require a separate permission for an unattended station,
+  so leave \val{TX at start} off and switch the transmitter off when you leave, unless your licence
+  allows it.
+\item Third-party traffic. A hotspot with an uplink carries the traffic of other operators and
+  possibly of the internet, and its operator answers for it. The hotspot is closed by default, so
+  only stations whose key you confirmed can join. A closed hotspot decides only who joins, though.
+  It cannot tell who sent a data frame (chapter~\ref{gs:keys}), so a station nearby that never
+  joined can still send datagrams under the address of a client. \prog{fartd} never filters, and
+  the firewall of the Pi decides what may pass between the uplink and the radio
+  (\mref{sec:router-firewall}).
+\end{itemize}
+
+Never transmit over another signal. \FART{} enforces this with the busy channel rule
+(section~\ref{gs:mac}), but it does not know the repeater input or the satellite segment of your band
+plan, which you have to avoid yourself. \details{sec:op-on-air}

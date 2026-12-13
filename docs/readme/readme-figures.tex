@@ -1,0 +1,186 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% The drawings of the top-level README.md, one page per drawing, in the style of the FART documents
+% (docs/style). `make readme-figures` turns the pages into docs/images/readme-<name>.png, which are
+% stored in the repository because GitHub shows README images from there. Page order must match
+% docs/readme/build.sh. The addresses are the ones that fartd and fart-link really assign:
+%   node address    hash of the callsign (src/mac/addr.c): N0CALL 0x16FD, N1CALL 0x2B6A
+%   radio0          10.73.H.L/16 from the node address H.L ([net] ipv4 = auto), fe80::ff:fe00:NNNN,
+%                   and ::1 in the unique local /48 of the callsign ([net] ula, src/net/ula.c)
+%   usb0, laptop    the USB network of the LinHT, the laptop is 10.74.H.L on FART (1:1 NAT of the
+%                   link mode, operator's manual, chapter "Link mode with a laptop")
+%   hotspot         configs/hotspot.ini: client k gets the address FIRST + k of [hotspot] ipv4_pool
+\documentclass[tikz,border=5mm]{standalone}
+\usepackage[nomath]{ham-base}
+\makeatletter\providecommand\linht@fontdir{../style/fonts/linht/}\makeatother
+\usepackage{ham-linht}
+\usetikzlibrary{calc,decorations.pathmorphing}
+\providecommand\figdir{../../build/readme/figures/}
+\hypersetup{pdftitle={FART README figures},pdfcreator={},pdfproducer={}}
+
+% One unit is one pixel of the LinHT drawing (ham-linht.sty), y down. 1 mm is 13.33 units.
+\newcommand\unit{0.075mm}
+\tikzset{
+  fig/.style={x=\unit,y=-\unit,line cap=round,line join=round},
+  dev/.style={draw=fmink2,line width=0.3mm,fill=white},
+  usb/.style={draw=fmnavy,line width=0.55mm},
+  coax/.style={draw=fmink2,line width=0.5mm},
+  air/.style={draw=fmdial,line width=0.45mm},
+  lab/.style={font=\sffamily\footnotesize,text=fmink2,inner sep=1pt},
+  airlab/.style={font=\sffamily\small\bfseries,text=fmdialdark,inner sep=1pt,align=center},
+  card/.style={draw=fmrule,line width=0.25mm,fill=fmstrip,rounded corners=1.2mm,inner xsep=2.2mm,
+    inner ysep=1.8mm,align=left,font=\ttfamily\footnotesize,text=fmink,anchor=north},
+}
+\newcommand\cardhead[1]{{\sffamily\small\bfseries\color{fmink}#1}}
+\newcommand\cardnote[1]{{\sffamily\footnotesize\color{fmmuted}#1}}
+\newcommand\ifname[1]{{\color{fmdialdark}#1}}
+
+% \station{name}{x}{y}{options of \linhtfront}: a LinHT with its top left corner of the photo frame at
+% (x,y). Leaves the coordinates name-usb, name-ant (tip of the antenna), name-port (antenna connector)
+% and name-foot (bottom centre).
+\newcommand\station[4]{%
+  \begin{scope}[shift={(#2,#3)}]
+    \linhtfront[line width=0.26mm,#4]
+    \coordinate (#1-usb) at (linht-usb);
+    \coordinate (#1-ant) at (199.5,50);
+    \coordinate (#1-port) at (202,284);
+    \coordinate (#1-foot) at (268,792);
+    \coordinate (#1-mid) at (268,540);
+  \end{scope}}
+% \smallstation{name}{x}{y}{options}: the same at 0.7 of the size, with name-in-left and name-in-right
+% at the middle of its sides
+\newcommand\smallstation[4]{%
+  \begin{scope}[shift={(#2,#3)}]\begin{scope}[x=0.7*\unit,y=-0.7*\unit]
+    \linhtfront[line width=0.22mm,#4]
+    \coordinate (#1-ant) at (199.5,50);
+    \coordinate (#1-left) at (129,500);
+    \coordinate (#1-right) at (405,500);
+  \end{scope}\end{scope}}
+% the same without the rubber antenna, for a station with an external antenna on the connector
+\newcommand\stationbare[4]{%
+  \begin{scope}[shift={(#2,#3)}]
+    \begin{scope}
+      \clip (110,281.5) -- (246,281.5) -- (246,236) -- (420,236) -- (420,800) -- (110,800) -- cycle;
+      \linhtfront[line width=0.26mm,#4]
+    \end{scope}
+    \draw[dev] (190,262) rectangle (214,283);
+    \coordinate (#1-usb) at (linht-usb);
+    \coordinate (#1-port) at (202,262);
+    \coordinate (#1-foot) at (268,792);
+    \coordinate (#1-mid) at (268,540);
+  \end{scope}}
+% \laptop{name}{x}{y}{line 1}{line 2}: a laptop, (x,y) is the middle of its hinge. Leaves name-left,
+% name-right (the ends of the base) and name-foot.
+\newcommand\laptop[5]{%
+  \draw[dev,rounded corners=1.1mm] (#2-200,#3-292) rectangle (#2+200,#3);
+  \draw[draw=fmink2,line width=0.18mm,fill=fmstrip] (#2-178,#3-270) rectangle (#2+178,#3-24);
+  \node[anchor=north west,align=left,font=\ttfamily\scriptsize,text=fmink,inner sep=0] at (#2-164,#3-252)
+    {#4\\#5};
+  \draw[dev,rounded corners=0.7mm] (#2-236,#3) -- (#2+236,#3) -- (#2+262,#3+42) -- (#2-262,#3+42) -- cycle;
+  \draw[fmink2,line width=0.18mm] (#2-50,#3+29) -- (#2+50,#3+29);
+  \coordinate (#1-left) at (#2-250,#3+22);
+  \coordinate (#1-right) at (#2+250,#3+22);
+  \coordinate (#1-foot) at (#2,#3+42);}
+% \waves{point}{first angle}{last angle}: three arcs of a transmitted wave around a point
+\newcommand\waves[3]{\foreach \r in {34,58,82}{\draw[air] ($(#1)+(#2:\r)$) arc[start angle=#2,end angle=#3,radius=\r];}}
+% \yagi{name}{x}{y}: a Yagi antenna seen from the side, pointing left, (x,y) is the front end of its
+% boom. Leaves name-front, name-feed and the mast down to y = 792 of the stations.
+\newcommand\yagi[4]{%
+  \draw[coax] (#2+372,#3) -- (#2+372,#4);
+  \draw[fmink2,line width=0.75mm] (#2,#3) -- (#2+440,#3);
+  \foreach \dx/\h in {20/74,100/78,180/82,260/86,340/92,420/106}{\draw[fmink2,line width=0.5mm] (#2+\dx,#3-\h) -- (#2+\dx,#3+\h);}
+  \fill[fmdial,draw=fmdialdark,line width=0.2mm] (#2+340,#3) circle (9);
+  \coordinate (#1-front) at (#2,#3);
+  \coordinate (#1-feed) at (#2+340,#3);}
+
+\begin{document}
+% ------------------------------------------------------------------ page 1: two stations, peer to peer
+\begin{tikzpicture}[fig]
+  \useasboundingbox (0,0) rectangle (2934,1250);
+  % N0CALL
+  \laptop{la}{290}{690}{\$ ping \textbackslash}{\ \ 10.74.43.106}
+  \station{a}{690}{150}{screen text={N0CALL},screen text size=2}
+  \draw[usb] (a-usb) .. controls +(120,0) and +(120,0) .. ($(a-foot)+(40,26)$) -- ($(a-foot)+(-150,26)$)
+     .. controls +(-150,0) and +(170,0) .. (la-right);
+  \node[lab,anchor=south west] at ($(la-right)+(60,-6)$) {USB};
+  % N1CALL with a Yagi
+  \yagi{y}{1560}{280}{942}
+  \draw[coax] (1860,942) -- (2004,942);
+  \stationbare{b}{1890}{150}{screen text={N1CALL},screen text size=2}
+  \draw[coax] (y-feed) .. controls +(0,110) and +(0,-170) .. (b-port);
+  \laptop{lb}{2644}{690}{\$ ping \textbackslash}{\ \ 10.74.22.253}
+  \draw[usb] (b-usb) .. controls +(90,0) and +(-110,0) .. (lb-left);
+  \node[lab,anchor=north] at ($(b-usb)!0.5!(lb-left)+(0,22)$) {USB};
+  % the radio path
+  \waves{a-ant}{-38}{38}
+  \waves{y-front}{142}{218}
+  \draw[air,dash pattern=on 2.2mm off 1.6mm] ($(a-ant)+(110,10)$) -- ($(y-front)+(-104,-6)$);
+  \node[airlab,anchor=north] at (1500,470) {radio link in the 70\,cm band\\[-0.3mm]
+    {\normalfont\sffamily\footnotesize\color{fmink2}IPv4 and IPv6, 14 to 400\,kbit/s}};
+  \node[anchor=south west,inner sep=0] at (1150,222) {\includegraphics{\figdir ping.pdf}};
+  % addresses
+  \node[card] at (290,985) {\cardhead{Laptop}\\
+    \ifname{usb}\ \ 10.17.17.1\\
+    \ifname{FART} 10.74.22.253};
+  \node[card] at (958,985) {\cardhead{N0CALL's LinHT} \cardnote{node 0x16FD}\\
+    \ifname{usb0}\ \ \ 10.17.17.17/24\\
+    \ifname{radio0} 10.73.22.253/16\\
+    \phantom{radio0} fe80::ff:fe00:16fd\\
+    \phantom{radio0} fd9d:c1ff:8f86::1};
+  \node[card] at (2030,985) {\cardhead{N1CALL's LinHT} \cardnote{node 0x2B6A}\\
+    \ifname{radio0} 10.73.43.106/16\\
+    \phantom{radio0} fe80::ff:fe00:2b6a\\
+    \phantom{radio0} fda5:64a4:bc2f::1\\
+    \ifname{usb0}\ \ \ 10.17.17.17/24};
+  \node[card] at (2644,985) {\cardhead{Laptop}\\
+    \ifname{usb}\ \ 10.17.17.1\\
+    \ifname{FART} 10.74.43.106};
+\end{tikzpicture}
+% ------------------------------------------------------------------ page 2: a hotspot and four clients
+\begin{tikzpicture}[fig]
+  \useasboundingbox (0,0) rectangle (2934,1300);
+  \station{h}{1200}{150}{screen text={HOTSPOT},screen text size=2,highlight={antenna}}
+  \coordinate (h-left) at (1310,700);
+  \coordinate (h-right) at (1624,700);
+  \smallstation{c0}{700}{25}{screen text={CLIENT 0},screen text size=2}
+  \smallstation{c1}{700}{665}{screen text={CLIENT 1},screen text size=2}
+  \smallstation{c2}{1860}{25}{screen text={CLIENT 2},screen text size=2}
+  \smallstation{c3}{1860}{665}{screen text={CLIENT 3},screen text size=2}
+  % the radio links
+  \waves{h-ant}{-40}{40}
+  \waves{h-ant}{140}{220}
+  \foreach \c in {c0,c1}{\waves{\c-ant}{-40}{40}}
+  \foreach \c in {c2,c3}{\waves{\c-ant}{140}{220}}
+  \begin{scope}[air,dash pattern=on 2.2mm off 1.6mm]
+    \draw ($(c0-right)+(24,0)$) -- node[airlab,sloped,above,pos=0.48] {JOIN} ($(h-left)+(0,-150)$);
+    \draw ($(c1-right)+(24,0)$) -- node[airlab,sloped,above,pos=0.48] {IPv4, IPv6} ($(h-left)+(0,110)$);
+    \draw ($(c2-left)+(-24,0)$) -- node[airlab,sloped,above,pos=0.48] {ACCEPT, lease} ($(h-right)+(0,-150)$);
+    \draw ($(c3-left)+(-24,0)$) -- node[airlab,sloped,above,pos=0.48] {IPv4, IPv6} ($(h-right)+(0,110)$);
+  \end{scope}
+  % addresses
+  \node[card] at (1467,985) {\cardhead{Hotspot} \cardnote{network FART-NET, node 0x0001}\\
+    \ifname{radio0}\ \ 10.73.0.1/24\\
+    \ifname{pool}\ \ \ \ 10.73.0.10 to 10.73.0.99\\
+    \ifname{lease}\ \ \ 600 s, renewed at half\\
+    \ifname{control} signed with Ed25519};
+  \node[card,anchor=east] at (660,330) {\cardhead{Client 0}\\
+    \ifname{radio0}\ \ 10.73.0.10/24\\
+    \ifname{gateway} 10.73.0.1};
+  \node[card,anchor=east] at (660,970) {\cardhead{Client 1}\\
+    \ifname{radio0}\ \ 10.73.0.11/24\\
+    \ifname{gateway} 10.73.0.1};
+  \node[card,anchor=west] at (2274,330) {\cardhead{Client 2}\\
+    \ifname{radio0}\ \ 10.73.0.12/24\\
+    \ifname{gateway} 10.73.0.1};
+  \node[card,anchor=west] at (2274,970) {\cardhead{Client 3}\\
+    \ifname{radio0}\ \ 10.73.0.13/24\\
+    \ifname{gateway} 10.73.0.1};
+\end{tikzpicture}
+% ------------------------------------------------------------------ page 3: the banner at the top
+% The FART logo with its subtitle on the left and Mr. Nibble waving at the reader on the right, facing the
+% logo. 220 mm wide plus the 5 mm border, shown 840 px wide (1680 px PNG).
+\begin{tikzpicture}
+  \useasboundingbox (0,0) rectangle (220mm,48mm);
+  \node[anchor=west,inner sep=0] at (20mm,24mm) {\fontsize{100}{100}\selectfont\color{fmink}\FARTlogo[stacked]};
+  \node[anchor=south,inner sep=0] at (175mm,0mm) {\includegraphics{\figdir banner.pdf}};
+\end{tikzpicture}
+\end{document}

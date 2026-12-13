@@ -1,0 +1,147 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes [txpower] and [safety] of platform/linht/configs/fartd.ini, src/daemon (txlevel.c, config.c, station.c), the limits of the RF path helper platform/linht/ctl and the transmitter control of platform/linht/field-ui.
+\chapter{Transmit power, PA and safety}\label{ch:txpower}
+
+This chapter describes how a LinHT sets its transmit power, when the external PA may be used, and
+the functions that switch the transmitter off by themselves. It ends with the rules by which the
+field UI switches the transmitter of \prog{fartd} on and off. The hardware behind the levels is
+described in appendix~\ref{ch:linht-hardware}.
+
+\section{Transmit power levels}
+
+The section \val{[txpower]} of \file{/etc/fart/fartd.ini} is the only place that sets the transmit
+gain. \key{txpower.levels} is a list of levels, lowest first, and each level is written as
+\val{DBM:PA:MIXER_DB:DAC_DB:CAL}: the power on the antenna connector in dBm (or \val{est} for an
+estimate), whether the external PA is on, the mixer and DAC gains of the SX1255, and \val{yes} when
+the power was measured. The sum of the two gains is the drive of the level, in dB. The template has
+the following eight levels, and an upgrade replaces the list with the one of the package.
+
+\begin{tabularx}{\linewidth}{P{10mm}P{26mm}P{10mm}P{26mm}L}
+\toprule
+\hd{Index} & \hd{Name} & \hd{PA} & \hd{Mixer, DAC} & \hd{Drive}\\
+\midrule
+0 & \val{-63dBm*} (bench) & off & $-7.5$, $-9$\,dB & $-16.5$\,dB\\
+1 & \val{-54dBm*} & off & $-7.5$, 0\,dB & $-7.5$\,dB\\
+2 & 50\,mW & on & $-27.5$, $-9$\,dB & $-36.5$\,dB\\
+3 & 100\,mW & on & $-23.5$, $-9$\,dB & $-32.5$\,dB\\
+4 & 500\,mW & on & $-17.5$, $-9$\,dB & $-26.5$\,dB\\
+5 & 1\,W & on & $-17.5$, $-6$\,dB & $-23.5$\,dB\\
+6 & 2\,W & on & $-11.5$, $-9$\,dB & $-20.5$\,dB\\
+7 & 3\,W & on & $-9.5$, $-9$\,dB & $-18.5$\,dB\\
+\bottomrule
+\end{tabularx}
+
+The two levels without the PA are estimates, marked with \val{*}, because the signal only leaks
+through the disabled PA with a loss of about 53\,dB (\key{txpower.pa_off_loss_db}). They are meant
+for a desk or a cable. The PA levels come from a power measurement of one LinHT Rev C
+(section~\ref{sec:hw-levels}), so another unit may differ by about 1\,dB, and the licence conditions
+apply to the power at your antenna and not to the name of the level.
+
+You choose a level in the field UI (SET, TX power, or key 3 of the side menu for the next level,
+chapter~\ref{ch:linht-field-ui}) or with \prog{fartctl}:
+
+\begin{code}
+fartctl txpower
+fartctl txpower 3
+fartctl txpower next
+\end{code}
+
+The first command shows the current level and one \val{level} row per level, with
+\field{level.name}, \field{level.dbm}, \field{level.drive_db} and \field{level.allowed}.
+\cmd{txpower next} goes to the next allowed level, and after the last one it starts again with the
+first. A command that comes during a burst waits for its end, up to 1\,s.
+
+With \key{txpower.index} \val{last}, the setting of the template, \prog{fartd} keeps the level you
+chose last in \key{txpower.level_file} (\file{/etc/fart/txpower-level}) and starts on it at the
+next start, PA levels included. When the configuration no longer allows that level at the start,
+\prog{fartd} takes the highest allowed level below it and logs why, while the file keeps your
+choice, so the level comes back once it is allowed again. \field{txpower.start} shows where the
+start level came from. A unit without a stored choice starts on level 0.
+
+\screen{set-power}{SET, TX power: the levels of fartd with their names, and the reason why a level
+is not available.}
+
+\section{PA lock and drive limit}
+
+\prog{fartd} uses a level with the PA only when all three of these conditions are met, and the RF
+path helper checks them again:
+
+\begin{itemize}
+\item \key{txpower.pa_allow} is \val{yes}, which is the PA lock,
+\item the level has \val{CAL} \val{yes},
+\item its drive is not above \key{txpower.pa_max_drive_db}, which is $-20.5$\,dB (2\,W) by
+  default.
+\end{itemize}
+
+A refused level gives the error \val{txpower pa_allow = no}, \val{level not calibrated} or
+\val{drive above txpower pa_max_drive_db}, and SET, TX power shows \val{locked}, \val{no cal} or
+\val{drive} next to it. \prog{fartctl} \cmd{txpower} shows the lock in \field{txpower.pa_allow} and
+the limit in \field{txpower.pa_max_drive_db}.
+
+The operator opens the lock in SET, PA lock of the field UI (section~\ref{sec:ui-set}), which sets
+the lock of \prog{fartd} and that of the field test together. A value of \key{txpower.pa_allow} in
+\file{radio.ini} replaces the one in \file{fartd.ini}.
+
+The 3\,W level needs the limit raised to $-18.5$\,dB, and the helper never takes more than
+$-18.5$\,dB whatever it is told. Raise the limit only for a link that needs it. At high drive the RF
+of the PA reaches column 2 of the keypad of the Rev C and causes ghost key presses, which the key
+guard of the field UI drops (section~\ref{sec:ui-keys}).
+
+\begin{warning}
+Never key the PA without an antenna or a 50\,ohm load on the connector, and do not transmit with
+the antenna folded or against metal, because a bad match at several watts can damage the PA.
+Keep a unit with the PA on at least 3\,m from another unit, unless the other unit has both receive
+attenuators at 31.5\,dB (\prog{fartctl} \cmd{atten 31.5 31.5}). A busy link keys the PA often and
+the case is small, so watch the CPU temperature on the STA screen and set \key{mac.duty_cycle_pct}
+when the unit gets too hot.
+\end{warning}
+
+\section{Transmitter switch and safety}
+
+The transmitter has an operator switch. \prog{fartctl} \cmd{tx off} stops all transmissions, HELLO
+frames included, while the station goes on receiving, and \prog{fartctl} \cmd{tx on} allows them
+again. The field UI drives this switch itself by the rules of section~\ref{sec:ui-tx}, and
+\key{safety.tx_enable} sets the state of the switch when \prog{fartd} starts, which matters only
+when the field UI does not run.
+
+Three more functions stop the transmitter by themselves, with these keys and template values:
+
+\begin{tabularx}{\linewidth}{P{24mm}P{34mm}L}
+\toprule
+\hd{Function} & \hd{Key, template} & \hd{What it does}\\
+\midrule
+idle timeout & \key{safety.idle_tx_timeout_s}, 0 & after this many seconds without local traffic
+  the transmitter is inhibited, and the next local traffic or \cmd{tx on} allows it again. 0
+  switches the function off\\
+TX watchdog & \key{safety.tx_watchdog_ms}, 0 & a burst that keeps the transmitter keyed longer than
+  this is cut. 0 means the longest burst of the MAC plus 10\,\%\\
+temperature & \key{safety.max_cpu_temp_c}, 85 & above this CPU temperature, read from the thermal
+  zone \val{cpu-thermal}, the transmitter is inhibited, and it comes back 5\,\textdegree C below
+  it. 0 switches the check off\\
+\bottomrule
+\end{tabularx}
+
+The RF path helper has its own limit on top of these: it goes back to receive after
+\opt{--max-tx-ms} in transmit state (1500\,ms in the template), when \prog{fartd} closes its input,
+even after a crash, and on SIGINT, SIGTERM or SIGHUP. \field{status.tx_inhibit_reason} says why the
+transmitter is off (\val{scan} while the waterfall looks at another frequency, \val{operator},
+\val{temp}, \val{idle} or \val{none}), and \prog{fartctl}
+\cmd{safety} shows the state and the counters of all three functions, and in the field UI an amber
+mark after the link state means that the link wants the transmitter but it is inhibited.
+
+\section{Transmitter control of the field UI}\label{sec:ui-tx}
+
+The UI never keys the transmitter itself. It decides only whether \prog{fartd} may transmit, with
+the control commands \cmd{tx on} and \cmd{tx off}, and \prog{fartd} then sends its frames. The rules
+are these:
+
+\begin{itemize}
+\item While the link is off and no aiming runs, the transmitter is off. The UI switches it off after
+  its own start and after every restart of \prog{fartd}, for example after a field test, whatever
+  \key{safety.tx_enable} of \file{fartd.ini} says.
+\item The link on and aiming switch the transmitter on, even with the link off while aiming, and
+  the link off switches it off.
+\item The UI checks the transmitter of \prog{fartd} once per second and switches it back when
+  something else changed it, unless a field test or a PA test owns the radio. When \prog{fartd}
+  refuses, the UI tries again after 2, 4, 8 and then every 30\,s.
+\end{itemize}

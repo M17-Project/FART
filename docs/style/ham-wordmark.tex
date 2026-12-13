@@ -1,0 +1,126 @@
+% The FART wordmark (\FART) and logo (\FARTlogo).
+% Read by ham-base.sty inside \makeatletter. Needs fontspec, tikz, xparse, hyperref and \fmfontdir.
+% \FART is FAR in Source Sans 3 plus the font's own T, cut into a centre-fed dipole: the crossbar is
+% split into two arms by a vertical slot, the stem (the feed line) stops a little below them, and each
+% arm ends in a round insulator dot. The cut is an even-odd clip of the real T glyph, so the mark is
+% transparent and works on any background. Everything is measured in units of the T outline
+% (Source Sans 3, 1000 units/em, values below); b = crossbar thickness.
+%   feed gap     g = max(0.30 b, 0.45 pt) wide in the crossbar; the stem stops 0.85 g below the bar
+%                (a long horizontal slot reads stronger than a short vertical one of the same width)
+%   insulators   diameter max(1.25 b, b + 0.30 pt), centred b/2 inside each arm end, so they overshoot
+%                the cap height and the arm end by the same small amount, like a round letter
+%   below 6.5 pt the mark keeps the gap and omits the insulators, which would otherwise merge with
+%   the letter.
+% The pt minima are the optical-size rule: in display sizes the proportions are pure em, in text sizes
+% the gap and the dots grow relatively so that they stay visible in print at 8 pt.
+% Spacing: F-A and A-R are the font's own kerning (one string); R-T is measured with \settowidth and
+% applied as a \kern, so the pair kerning of the font survives the separately built T.
+\def\fm@wm@T@sb{{215}{331}{556}{654}{26}{520}}% Semibold: stem left/right, bar bottom, cap, arm left/right
+\def\fm@wm@T@b{{204}{352}{528}{652}{25}{531}}%  Bold
+\def\fm@wm@T@k{{196}{368}{506}{650}{24}{540}}%  Black
+\newfontfamily\fm@wm@font@sb{SourceSans3}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Semibold]
+\newfontfamily\fm@wm@font@b{SourceSans3}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Bold]
+\newfontfamily\fm@wm@font@k{SourceSans3}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Black]
+\newlength\fm@wm@k\newlength\fm@wm@u
+\newif\iffm@wm@waves
+\def\fm@wm@wavecol{fmdial}
+\def\fm@wm@set#1#2#3#4#5#6{\def\fm@wm@sl{#1}\def\fm@wm@sr{#2}\def\fm@wm@by{#3}\def\fm@wm@ct{#4}%
+  \def\fm@wm@al{#5}\def\fm@wm@ar{#6}}
+% \fm@wm@T{key}: the dipole T in the current font (key sb, b or k), in a box of the glyph's advance width
+% and cap height; with \fm@wm@wavestrue the box also takes the radio waves to the right.
+\newcommand\fm@wm@T[1]{%
+  \expandafter\expandafter\expandafter\fm@wm@set\csname fm@wm@T@#1\endcsname
+  \pgfmathsetmacro\fm@wm@b{\fm@wm@ct-\fm@wm@by}%
+  \pgfmathsetmacro\fm@wm@cx{(\fm@wm@sl+\fm@wm@sr)/2}%
+  \pgfmathsetmacro\fm@wm@cy{(\fm@wm@by+\fm@wm@ct)/2}%
+  \pgfmathsetmacro\fm@wm@g{max(0.30*\fm@wm@b,0.45/\f@size*1000)}%
+  \pgfmathsetmacro\fm@wm@h{0.85*\fm@wm@g}%
+  \pgfmathsetmacro\fm@wm@r{max(1.25*\fm@wm@b,\fm@wm@b+0.30/\f@size*1000)/2}%
+  \pgfmathsetmacro\fm@wm@dl{\fm@wm@al+\fm@wm@b/2}%
+  \pgfmathsetmacro\fm@wm@dr{\fm@wm@ar-\fm@wm@b/2}%
+  \pgfmathsetmacro\fm@wm@adv{\the\fontcharwd\font`\T/\the\fontdimen6\font*1000}%
+  % radio waves: two arcs around the right insulator, stroke 0.7 b, spaced 0.55 b, +-38 degrees
+  \pgfmathsetmacro\fm@wm@ra{\fm@wm@r+0.55*\fm@wm@b+0.35*\fm@wm@b}%
+  \pgfmathsetmacro\fm@wm@rb{\fm@wm@ra+1.25*\fm@wm@b}%
+  \fm@wm@u=\dimexpr\fontdimen6\font/1000\relax % 1 font unit (".001em" would be off by 0.7 %)
+  \begin{tikzpicture}[baseline=0pt,x=\fm@wm@u,y=\fm@wm@u]
+    \iffm@wm@waves
+      \useasboundingbox (0,0) rectangle (\fm@wm@dr+\fm@wm@rb+0.35*\fm@wm@b,\fm@wm@ct);
+    \else
+      \useasboundingbox (0,0) rectangle (\fm@wm@adv,\fm@wm@ct);
+    \fi
+    \begin{scope}[even odd rule]
+      \clip (-500,-500) rectangle (1500,1500)
+        (\fm@wm@cx-\fm@wm@g/2,1200) -- (\fm@wm@cx-\fm@wm@g/2,\fm@wm@by) -- (\fm@wm@sl-40,\fm@wm@by)
+        -- (\fm@wm@sl-40,\fm@wm@by-\fm@wm@h) -- (\fm@wm@sr+40,\fm@wm@by-\fm@wm@h) -- (\fm@wm@sr+40,\fm@wm@by)
+        -- (\fm@wm@cx+\fm@wm@g/2,\fm@wm@by) -- (\fm@wm@cx+\fm@wm@g/2,1200) -- cycle
+        \ifdim\f@size pt<6.5pt\else
+          (-400,\fm@wm@by-30) rectangle (\fm@wm@dl,\fm@wm@ct+30)
+          (\fm@wm@dr,\fm@wm@by-30) rectangle (1400,\fm@wm@ct+30)
+        \fi;
+      \node[inner sep=0pt,outer sep=0pt,anchor=base west] at (0,0) {T};
+    \end{scope}
+    \ifdim\f@size pt<6.5pt\else
+      \fill (\fm@wm@dl,\fm@wm@cy) circle[radius=\fm@wm@r] (\fm@wm@dr,\fm@wm@cy) circle[radius=\fm@wm@r];
+    \fi
+    \iffm@wm@waves
+      \begin{scope}[draw=\fm@wm@wavecol,line width=0.7*\fm@wm@b*\fm@wm@u,line cap=butt]
+        \foreach \fm@wm@x in {\fm@wm@ra,\fm@wm@rb}
+          \draw ([shift={(-38:\fm@wm@x)}]\fm@wm@dr,\fm@wm@cy) arc[start angle=-38,end angle=38,radius=\fm@wm@x];
+      \end{scope}
+    \fi
+  \end{tikzpicture}}
+% \fm@wm{key}{lead}: FAR + dipole T, upright in any context, unbreakable, never stretched by microtype;
+% {lead} is set in the mark's font first (the logo uses it to drop the side bearing of the F)
+\newcommand\fm@wm[2]{\leavevmode\hbox{\fontseries{m}\fontshape{n}\csname fm@wm@font@#1\endcsname
+  \settowidth\fm@wm@k{RT}\addtolength\fm@wm@k{-\fontcharwd\font`\R}\addtolength\fm@wm@k{-\fontcharwd\font`\T}%
+  #2FAR\kern\fm@wm@k\fm@wm@T{#1}}}
+% Inline mark: it uses Semibold in normal text and Bold in bold text, so it keeps its contrast to the
+% surrounding text in headings and bold runs, the way the bold of a font would.
+\DeclareRobustCommand\FART{{\fm@wm@wavesfalse\edef\fm@wm@ser{\f@series}%
+  \expandafter\in@\expandafter b\expandafter{\fm@wm@ser}%
+  \ifin@\fm@wm{b}{}\else\fm@wm{sb}{}\fi}}
+% The space after \FART: TeX drops a space after a control word while it reads the line, and look-ahead
+% (xspace) guesses wrong before \enquote's closing quote, \sidenote and similar. So the space is kept
+% where it is lost: a process_input_buffer callback rewrites "\FART " to "\FART{} " (and "\FART" at the
+% end of a line to "\FART{}") in .tex files, before TeX reads them. "\FART{}" written by hand stays as it
+% is; aux/toc files are not touched (TeX writes "\FART {}" there itself). Inside verbatim the inserted {}
+% would show, so write the macro name in verbatim without a following space.
+\directlua{
+  local bs, tab, lb = string.char(92), string.char(9), string.char(123)
+  local cmd = bs .. "FART"
+  local function fix(l)
+    local fn = status.filename or ""
+    if not (string.sub(fn, -4) == ".tex") or not string.find(l, cmd, 1, true) then return nil end
+    l = string.gsub(l, cmd .. "[ " .. tab .. "]+" .. lb, cmd .. lb)
+    l = string.gsub(l, cmd .. "([ " .. tab .. "])", function(c) return cmd .. "{}" .. c end)
+    l = string.gsub(l, cmd .. "$", cmd .. "{}")
+    return l
+  end
+  luatexbase.add_to_callback("process_input_buffer", fix, "fart.wordmark.space")
+}
+% Logo: Black, letters in the text colour, waves amber. The box starts at the F stem (no side bearing),
+% has the cap height and ends with the outer wave, so the logo aligns flush left and on the baseline.
+% Options: stacked (the subtitle below, set to the width of the letters F..T), inverse (white letters,
+% light teal subtitle, for dark backgrounds; the waves stay amber), mono (one colour: waves and subtitle
+% in the text colour, for single-colour print, PCB silkscreen, engraving).
+\newif\iffm@wm@stacked\newif\iffm@wm@inverse\newif\iffm@wm@mono
+\pgfkeys{/fm/wm/.is family,/fm/wm,stacked/.is if=fm@wm@stacked,inverse/.is if=fm@wm@inverse,
+  mono/.is if=fm@wm@mono}
+\newlength\fm@wm@w\newsavebox\fm@wm@box
+\NewDocumentCommand\FARTlogo{O{}}{\leavevmode{\pgfqkeys{/fm/wm}{#1}%
+  \iffm@wm@inverse\color{white}\fi
+  \iffm@wm@mono\def\fm@wm@wavecol{.}\fi
+  \sbox\fm@wm@box{\fm@wm@wavestrue\fm@wm{k}{\kern-0.072em}}%
+  \iffm@wm@stacked
+    \fm@wm@font@k\settowidth\fm@wm@w{FART}\addtolength\fm@wm@w{-0.096em}% F stem to T arm end
+    \vbox{\offinterlineskip\spaceskip=0pt\xspaceskip=0pt\copy\fm@wm@box\vskip0.29\fontcharht\font`\T
+      \fm@wm@font@sb\settowidth\fm@wm@k{\fontsize{10}{10}\selectfont\fm@wm@subtitle}%
+      \pgfmathsetmacro\fm@wm@x{10*\fm@wm@w/\fm@wm@k}%
+      \fontsize{\fm@wm@x}{\fm@wm@x}\selectfont
+      \iffm@wm@mono\else\iffm@wm@inverse\color{fmtracelight}\else\color{fmtrace}\fi\fi
+      \setbox0\hbox{\fm@wm@subtitle}\ht0=\fontcharht\font`\T\box0}%
+  \else\usebox\fm@wm@box\fi}}
+\newcommand\fm@wm@subtitle{Fast Amateur Radio Transport}
+% PDF bookmarks and metadata get the plain word
+\pdfstringdefDisableCommands{\def\FART{FART}\def\FARTlogo{FART}}

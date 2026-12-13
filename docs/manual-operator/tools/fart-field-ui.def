@@ -1,0 +1,120 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-field-ui in the manual and its man page (gen-reference.py). */
+TOOL("fart-field-ui", 8, "user interface on the display and keypad of the LinHT")
+SYNOPSIS("fart-field-ui [options]")
+P("@prog{fart-field-ui} is the user interface on the display and the keypad of the LinHT, "
+    "started by @prog{fart-field-ui.service}. Its screens and keys are in "
+    "@see{ch:linht-field-ui}. It talks to @prog{fartd} over the control socket, reads the battery"
+    " and the GNSS from the two daemons over D-Bus, and starts the field test, the PA test and "
+    "the link mode through systemd. Every option has a default that fits the installed unit, so "
+    "the service starts it without options. The first table lists the options of the normal run.")
+TABLE("Option", "Meaning, default", "34mm")
+ROW("@opt{-s}, @opt{--socket} 'PATH'",
+    "control socket of @prog{fartd}, @file{/run/fart/fartd.ctl} or the environment variable "
+    "'FART_FIELD_UI_SOCKET'")
+ROW("@opt{--status} 'PATH'",
+    "status file of the field logger, @file{/run/fart-field/status.json}")
+ROW("@opt{--session} 'PATH'",
+    "session link of the logger, @file{/var/lib/fart-field/current}")
+ROW("@opt{--fallback} 'PATH'",
+    "event file when no session runs, @file{/var/lib/fart-field/ui-events.jsonl}")
+ROW("@opt{--input} 'DEV'",
+    "keypad evdev device, found by the name 'matrix-keypad'")
+ROW("@opt{--iface} 'NAME'",
+    "radio interface for ping, 'radio0'")
+ROW("@opt{--ping-cmd} 'CMD'",
+    "ping program, 'ping'")
+ROW("@opt{--side-ping-count} 'N'",
+    "echo requests of the ping of the side menu (key 5), 3")
+ROW("@opt{--radio-ini} 'FILE'",
+    "settings of the SET screen, @file{/etc/fart/radio.ini}")
+ROW("@opt{--fartd-ini} 'FILE'",
+    "@file{/etc/fart/fartd.ini}")
+ROW("@opt{--ui-conf} 'FILE'",
+    "volume, tone, search offsets, link peer, @file{/var/lib/fart-field/ui.conf}")
+ROW("@opt{--link-conf} 'FILE'",
+    "@file{/etc/fart/link.conf}")
+ROW("@opt{--ft-conf} 'FILE'",
+    "@file{/etc/fart/field-test.conf}, also for the sound card of the tones")
+ROW("@opt{--pa-dir} 'DIR'",
+    "status, confirm and stop files of the PA test, @file{/run/fart-patest}")
+ROW("@opt{--ft-dir} 'DIR'",
+    "status, results, antenna and stop files of the field test, @file{/run/fart-ftest}")
+ROW("@opt{--link-status} 'FILE'",
+    "status of the link mode, @file{/run/fart-link/status.json}")
+ROW("@opt{--link-state} 'FILE'",
+    "runtime file that says the link of the UI is on, @file{/run/fart-field-ui/link}")
+ROW("@opt{--restart-s} 'S'",
+    "@prog{fartd} must be back within S seconds after a change of SET, else the old settings come"
+    " back, 30")
+ROW("@opt{--band} 'HZ:HZ'",
+    "transmit band, 430000000:440000000")
+ROW("@opt{--guard-ms} 'MS'",
+    "keys ignored after a burst with the PA, 50")
+ROW("@opt{--no-tone}",
+    "no aiming tone")
+ROW("@opt{--no-led}",
+    "do not drive the green LED")
+ROW("@opt{--uptime}, @opt{--loadavg} 'FILE'",
+    "uptime and load averages of the info page of STA, @file{/proc/uptime} and "
+    "@file{/proc/loadavg}, empty for none")
+ROW("@opt{--version-file} 'FILE'",
+    "the version of FART on the info page, @file{/opt/fart/VERSION}")
+ROW("@opt{--rtc-mark} 'FILE'",
+    "the file that @prog{rtc1-hctosys.service} makes when it set the clock at boot, "
+    "@file{/run/rtc1-hctosys}, empty for none")
+ROW("@opt{--backlight} 'DIR'",
+    "the PWM class directory with the chips of the display and keypad backlight (TPM3 "
+    "'424e0000.pwm', TPM4 '424f0000.pwm'), 'auto' for @file{/sys/class/pwm}, or empty for none")
+ROW("@opt{--cpu-temp} 'FILE'",
+    "CPU temperature in millidegrees, @file{/sys/class/thermal/thermal_zone0/temp}, empty for "
+    "none")
+ROW("@opt{--proc-stat} 'FILE'",
+    "CPU load per core, @file{/proc/stat}, empty for none")
+ROW("@opt{--net-dir} 'DIR'",
+    "byte counters of the radio interface, @file{/sys/class/net}")
+ROW("@opt{-h}, @opt{--help}",
+    "print the usage text")
+P("The next options replace the commands that the UI runs. The defaults call @prog{systemctl} "
+    "with @opt{--no-block} on the units of @see{ch:linht-files}, or the programs of "
+    "@file{/opt/fart/bin}. In the start commands of the PA test and the field test %s stands for "
+    "the mode or the schedule, which the table writes as MODE and SCHEDULE.")
+TABLE("Option", "Meaning, default", "34mm")
+ROW("@opt{--pa-start} 'CMD'",
+    "start the PA test, 'systemctl start --no-block fart-pa-test@MODE.service'")
+ROW("@opt{--pa-stop} 'CMD'",
+    "stop the PA test (both modes)")
+ROW("@opt{--ft-start} 'CMD'",
+    "start the field test, 'systemctl start --no-block fart-field-test@SCHEDULE.service'")
+ROW("@opt{--ft-stop} 'CMD'",
+    "stop the field test ('quick' and 'full')")
+ROW("@opt{--link-on-cmd} 'CMD'",
+    "start the link mode, '/opt/fart/bin/fart-link on'")
+ROW("@opt{--link-off-cmd} 'CMD'",
+    "stop the link mode, '/opt/fart/bin/fart-link off'")
+ROW("@opt{--charger-cmd} 'CMD'",
+    "apply the Charger key of SET to a running link mode, '/opt/fart/bin/fart-link charger'")
+ROW("@opt{--restart-cmd} 'CMD'",
+    "restart @prog{fartd} ('systemctl reset-failed' and 'restart --no-block' of "
+    "@prog{fartd.service})")
+ROW("@opt{--keygen-cmd} 'CMD'",
+    "@prog{fart-keygen} for a new station key, '/opt/fart/bin/fart-keygen'")
+ROW("@opt{--fartd-err-cmd} 'CMD'",
+    "the last error line of @prog{fartd}, from 'journalctl -u fartd.service'")
+ROW("@opt{--player} 'CMD'",
+    "tone player, 'aplay' with 16 kHz mono S16_LE on the ALSA device of the UI")
+P("The last group serves tests and screen captures on the bench or on a PC:")
+TABLE("Option", "Meaning, default", "34mm")
+ROW("@opt{--desktop}",
+    "a window and the PC keyboard instead of the display and the evdev device")
+ROW("@opt{--keys} 'LIST'",
+    "scripted keys: 'enter', 'esc', 'up', 'down', 'left', 'right', 'star', 'hash', '0' to '9', "
+    "'sleep:SECONDS', also 'sidedown', 'sideup', 'pttdown', 'pttup', 'enterdown', 'enterup'")
+ROW("@opt{--key-delay} 'S'",
+    "seconds between scripted keys, 0.3")
+ROW("@opt{--screenshot} 'FILE'",
+    "save the screen after the scripted keys as PNG and exit")
+ROW("@opt{--shot-dir} 'DIR'",
+    "'SIGUSR1' saves @file{DIR/fart-field-ui-N.png}, default @file{/tmp}")
+P("The program stops on 'SIGINT' and 'SIGTERM'. The exit status is 2 for a usage error and 1 "
+    "when no keypad device is found.")

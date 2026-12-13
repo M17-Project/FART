@@ -1,0 +1,557 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes the files of a LinHT unit: platform/linht/configs (role-client.ini, role-hotspot.ini), field-ui/src (radio.c, main.c), link/fart-link.py, field-test/field-test.py, patest/fart-pa-test.c, src/crypto/crypto.c, src/daemon (authkeys.c, nodeaddr.c, txlevel.c), platform/linht/systemd, package/install.sh, field-log/field-log.py.
+\chapter{Files on a LinHT}\label{ch:linht-files}
+
+A LinHT with \FART{} keeps its configuration in \file{/etc/fart} and \file{/etc/linht}, its state
+and its logs of the tests in \file{/var/lib}, and its runtime files in \file{/run}. This chapter
+describes every configuration file of a unit except the keys of \file{fartd.ini}, which have their
+own chapter~\ref{ch:fartd-ini}, then the systemd units, the D-Bus names, the data directories and
+the log. For each file it names the programs that read and write it and describes its keys as the
+code that reads the file interprets them.
+
+The table shows the files of \file{/etc/fart} and who writes them. The installer makes the
+configuration files at a first installation and merges new keys of the templates into them at an
+upgrade, so the values that you set stay (chapter~\ref{ch:linht-install}).
+
+\begin{tabularx}{\linewidth}{@{}P{36mm}P{36mm}L@{}}
+\toprule
+\hd{File} & \hd{Written by} & \hd{Read by} \\
+\midrule
+\file{fartd.ini} & installer, you, the SET screen (callsign, address, \val{[auth] mode}) & \prog{fartd}, the field UI, the field test, the PA test, the link mode, the field logger \\
+\file{radio.ini} & the SET screen of the field UI & \prog{fartd} (include), the field UI, the field test \\
+\file{role.ini} & SET, \val{Role} of the field UI & \prog{fartd} (include), the field UI, \prog{fart-link} \\
+\file{role-client.ini}, \file{role-hotspot.ini} & installer & \prog{fartd} (include of \file{role.ini}), the field UI (the pool), \prog{fart-link} \\
+\file{link.conf} & installer, you, the SET screen (\val{ui_link}, \val{charge}) & \prog{fart-link}, \prog{fart-linht-ctl}, the field UI \\
+\file{field-test.conf} & installer, you, the PA lock of SET and \val{fart-field-test pa-allow} (\val{pa_allow}) & \prog{fart-field-test}, the field UI \\
+\file{pa-test.conf} & installer, you & \prog{fart-pa-test} \\
+\file{station.key}, \file{station.key.pub} & installer, \prog{fartd}, the field UI (new key) & \prog{fartd} \\
+\file{station.key.old}, \file{station.key.old.pub} & the field UI (new key) & nobody, kept for a return \\
+\file{known_keys} & \prog{fartd} & \prog{fartd} \\
+\file{node-address} & \prog{fartd} & \prog{fartd}, \prog{fart-link} \\
+\file{txpower-level} & \prog{fartd} & \prog{fartd} \\
+\bottomrule
+\end{tabularx}
+
+\section{Settings files of the field UI}\label{sec:ui-files}
+
+The UI writes its settings into several files, because each setting belongs to the program that
+reads it. The keys of these files are described in the following sections, and the table shows which row
+writes where:
+
+\begin{tabularx}{\linewidth}{@{}P{45mm}L@{}}
+\toprule
+\hd{File} & \hd{Written by}\\
+\midrule
+\file{/etc/fart/radio.ini} & \val{Freq}, \val{Corr Hz}, \val{Profile}, \val{Backend}, \val{PA lock}\\
+\file{/etc/fart/fartd.ini} & \val{Callsign}, \val{Address}, \val{Signed links} (only their own
+  lines)\\
+\file{/etc/fart/txpower-level} & \val{TX power} and the side menu, through \prog{fartd}\\
+\file{/etc/fart/field-test.conf} & \val{PA lock} (\val{pa_allow} only)\\
+\file{/etc/fart/link.conf} & \val{Laptop net}, \val{Charger} (\val{ui_link} and \val{charge} only)\\
+\file{/var/lib/fart-field/ui.conf} & \val{Tone vol}, \val{Tone by}, \val{Aim HELLO}, \val{Backlight off}, the link peer,
+  the search offsets\\
+\file{/run/fart-field-ui/link} & the link on, kept until the next boot\\
+\bottomrule
+\end{tabularx}
+
+\file{fartd.ini} loads \file{radio.ini} with its last line, so the settings of SET take the place of
+the radio settings of \file{fartd.ini}. Delete \file{radio.ini} to go back to \file{fartd.ini}. For a
+profile of the other sample rate the UI also writes the radio keys of that rate into
+\file{radio.ini}, taken from \file{fartd.ini} (\key{radio.radio_rate}, \key{radio.block_len} and
+\key{radio.ctl_cmd}), and the file has no such keys for a profile of the
+rate of \file{fartd.ini}. The UI never writes a power level into \file{radio.ini}.
+
+\file{ui.conf} holds the settings of the UI alone (section~\ref{sec:files-uiconf}).
+
+\section{radio.ini}
+
+\file{/etc/fart/radio.ini} holds the radio settings of the SET screen of the field UI. The UI
+writes the whole file again at each change, through a temporary file and a rename, and never
+edits \file{fartd.ini} for these settings. \file{fartd.ini} loads the file with its last line,
+
+\begin{code}
+include = -/etc/fart/radio.ini
+\end{code}
+
+so the values of \file{radio.ini} replace those of \file{fartd.ini}, and a missing file is no error
+because of the minus sign (chapter~\ref{ch:fartd}). The installer adds this line to a
+\file{fartd.ini} that does not have it. To go back to the values of \file{fartd.ini}, delete
+\file{radio.ini} and restart \prog{fartd}. The field test takes only \key{radio.center_hz},
+\key{radio.freq_corr_hz} and \key{radio.backend} from this file and sets the profile and the levels itself.
+
+The UI writes these keys, with the meaning, type and range of the same keys in
+\file{fartd.ini}:
+
+\begin{tabularx}{\linewidth}{@{}P{38mm}L@{}}
+\toprule
+\hd{Key} & \hd{When the UI writes it} \\
+\midrule
+\key{radio.center_hz} & always: the carrier of the SET screen, Hz \\
+\key{radio.freq_corr_hz} & always: the frequency correction of this unit, Hz \\
+\key{phy.profile} & when a profile is set on the SET screen \\
+\key{txpower.pa_allow} & when the PA lock was changed on the unit \\
+\key{radio.radio_rate}, \key{radio.block_len}, \key{radio.ctl_cmd} & when the profile needs another stream rate of the SX1255 than \file{fartd.ini} has, with backend \val{alsa}. The UI then copies \key{radio.ctl_cmd} of \file{fartd.ini} with the new \val{--rate}, and refuses the change when that command has no \val{--rate} \\
+\bottomrule
+\end{tabularx}
+
+The stream rate follows the sample rate of the profile: a profile of 62500\,S/s (the 25\,kHz ones)
+gets 125000\,S/s with 64 samples per block, and a profile above 125000\,S/s (the 110\,kHz ones) gets
+250000\,S/s with 256 samples per block.
+The TX level is never in this file, because \prog{fartd} keeps the level chosen last in
+\file{txpower-level} itself. A new carrier and a new profile go to the running \prog{fartd} at once
+(\cmd{freq}, \cmd{profile}) and the file keeps them for the next start. A change of the PA lock
+needs a new \prog{fartd}, because \prog{fartd} takes \key{txpower.pa_allow} only at its start, so
+the UI restarts it, and when \prog{fartd} is not back within 30\,s the UI puts the old file back.
+
+\section{role.ini, role-client.ini and role-hotspot.ini}\label{sec:files-roles}
+
+\file{/etc/fart/role.ini} holds the role of SET, \val{Role} of the field UI (section~\ref{sec:ui-roles}).
+The file belongs to the UI as a whole, and the UI writes it again at each change. \file{fartd.ini}
+loads it with its last line, after \file{radio.ini},
+
+\begin{code}
+include = -/etc/fart/role.ini
+\end{code}
+
+so a missing file leaves the role peer of \file{fartd.ini}, and the installer adds the line to a
+\file{fartd.ini} that does not have it. A peer has only \key{station.role}. The file of a hotspot
+looks like this:
+
+\begin{code}
+# Written by fart-field-ui (SET, Role). The UI replaces this file.
+[station]
+role = hotspot
+include = /etc/fart/role-hotspot.ini
+[hotspot]
+network_name = N0CALL
+open = no
+beacon_mode = silent
+[uplink]
+interface = usb0
+ipv4 = routed
+\end{code}
+
+and that of a client includes \file{role-client.ini} and has \key{client.network}. The include line
+loads the file of the installer at that point, so the keys of the UI after it win. The files of the
+installer hold what SET does not set, and the installer replaces them at an upgrade like the other
+templates:
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}L@{}}
+\toprule
+\hd{File} & \hd{Keys} \\
+\midrule
+\file{role-hotspot.ini} & \key{station.role} \val{hotspot}; \key{net.ipv4} \val{10.73.0.1/24};
+  \key{mac.relay} \val{auto}; \key{hotspot.open} \val{no}, \key{hotspot.beacon_mode} \val{silent},
+  \key{hotspot.lease_time_s} 600, \key{hotspot.ipv4_pool} \val{10.73.0.10-10.73.0.99},
+  \key{hotspot.gateway} \val{self}; \key{lan.interface} \val{usb0}; \key{uplink.interface}
+  \val{usb0}, \key{uplink.ipv4} \val{routed}, \key{uplink.ipv6} \val{off} \\
+\file{role-client.ini} & \key{station.role} \val{client}; \key{net.ipv4} \val{none};
+  \key{mac.relay} \val{auto}; \key{client.request} \val{ipv4, ipv6}, \key{client.route}
+  \val{default}, \key{client.scan_max_ms} 30000, \key{client.assoc_hello_interval_ms} 60000;
+  \key{lan.interface} \val{usb0}, \key{lan.ipv4} \val{nat} \\
+\bottomrule
+\end{tabularx}
+
+Neither file sets \key{station.address}: a hotspot takes the address of its callsign and keeps it,
+and a client takes it like a peer. After you edited \file{role.ini} by hand, \prog{fart-mode
+role-apply} sets up the USB network of the role and restarts \prog{fartd} (section~\ref{sec:op-roles}).
+Versions before the roles installed the examples \file{silent-client.ini} and
+\file{silent-hotspot.ini} instead, with the advice to include one of them in \file{fartd.ini}. An
+upgrade removes both and comments out such an include line, and the role is then chosen in SET.
+
+\section{link.conf}
+
+\file{/etc/fart/link.conf} is the configuration of the link mode (\prog{fart-link},
+chapter~\ref{ch:linht-link-mode}). It is a list of \val{key = value} lines without sections, and
+a hash sign (\#) starts a comment. \prog{fart-link} refuses a key that it does not know with an error. The
+field UI reads and writes \val{ui_link} and \val{charge}, and \prog{fart-linht-ctl} reads
+\val{charge} through its option \opt{--link-conf}. The table lists every key that
+\prog{fart-link} takes, with its default.
+
+\begin{tabularx}{\linewidth}{@{}P{24mm}P{30mm}L@{}}
+\toprule
+\hd{Key} & \hd{Default} & \hd{Meaning} \\
+\midrule
+\val{station} & \val{auto} & \val{auto}: the address plan follows \key{net.ipv4} of \file{fartd.ini}. A number of 1 to 254 forces the plan with station numbers \\
+\val{fartd_ini} & \file{/etc/fart/fartd.ini} & the configuration of \prog{fartd} \\
+\val{ipv4_net} & \val{10.73} & first two numbers of every IPv4 address of the link network \\
+\val{laptop_net} & \val{10.74} & first two numbers of the laptop addresses with \key{net.ipv4} \val{= auto} \\
+\val{ipv6_net} & \val{off} & the IPv6 plan of the link mode: \val{off} leaves IPv6 to \prog{fartd} (\val{[lan]}), a /48 such as \val{fd73::/48} gives station N the /64 with subnet N on the USB link. Not together with \val{[lan]} on the same interface \\
+\val{usb_if} & \val{usb0} & the USB network interface \\
+\val{radio_if} & \val{radio0} & the radio interface \\
+\val{networkd} & \val{yes} & \val{yes}: systemd-networkd serves the USB link, the laptop address is its DHCP lease and the drop-in of the USB network carries the route. \val{no}: a host without networkd (the simulation) \\
+\val{laptop} & \val{auto} & address of the laptop on the USB link, the target of the NAT. \val{auto}: the DHCP lease, else the first address of the subnet \\
+\val{charge} & \val{no} & \val{no}: the charger stays in HIZ for the whole link session (a quiet lease), so it adds no noise to the receiver and the unit runs from its battery. \val{yes}: no lease of the link mode \\
+\val{ui_link} & \val{no} & \val{yes}: the link of the field UI (PTT held 1.5\,s) also starts and stops the link mode. \val{no}: it only switches the radio \\
+\val{firewall} & \val{yes} & forward only between the USB link and \val{radio0}, and only between the laptop of this unit and the link network \\
+\val{poll_s} & \val{2} & poll period of the neighbour table, s \\
+\val{fartctl} & \file{/opt/fart/bin/fartctl} & the program that talks to \prog{fartd} \\
+\val{socket} & \file{/run/fart/fartd.ctl} & control socket of \prog{fartd} \\
+\val{status} & \file{/run/fart-link/status.json} & status file of the link mode \\
+\bottomrule
+\end{tabularx}
+
+The values \val{yes}, \val{on}, \val{1}, \val{true} and \val{no}, \val{off}, \val{0}, \val{false}
+are taken for a switch, and any other value is an error.
+
+\section{field-test.conf}
+
+\file{/etc/fart/field-test.conf} is the configuration of the two-unit field test
+(\prog{fart-field-test}, chapter~\ref{ch:linht-field-test}). It is a list of \val{key = value}
+lines without sections, a hash sign (\#) starts a comment, and a key that is missing has the default of the
+program. The installer keeps your values at an upgrade, except the \val{level_*} lines, which are
+calibration data of the package and follow the template, with the old line kept as a comment. The
+field UI takes the sound card for its tones from it, and \val{fart-field-test pa-allow yes|no}
+changes \val{pa_allow}.
+
+The first table lists the keys of the PA, the TX levels and the schedules. A TX level is
+\val{DBM:PA:MIXER_DB:DAC_DB} at a digital level of 0.5, where DBM is the round power that names the
+level or \val{est} for an estimate, PA is 1 for a level with the external PA, and the drive of a
+level is its mixer gain plus its DAC gain in dB.
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}P{30mm}L@{}}
+\toprule
+\hd{Key} & \hd{Default} & \hd{Meaning} \\
+\midrule
+\val{pa_allow} & \val{no} & \val{yes} allows the PA steps. Set it only in the field with an antenna on both units, the steps also need the answer \val{antenna attached} in the UI of both units \\
+\val{level_bench} & \val{est:0:-7.5:-9} & level without the PA, the bench level \\
+\val{level_bench3}, \val{level_bench6}, \val{level_bench9} & \val{est:0:-7.5:-6}, \val{est:0:-7.5:-3}, \val{est:0:-7.5:0} & levels without the PA, 3, 6 and 9\,dB above the bench level \\
+\val{level_pa_50mw} & \val{17.0:1:-27.5:-9} & PA level 50\,mW \\
+\val{level_pa_100mw} & \val{20.0:1:-23.5:-9} & PA level 100\,mW \\
+\val{level_pa_500mw} & \val{27.0:1:-17.5:-9} & PA level 500\,mW \\
+\val{level_pa_1w} & \val{30.0:1:-17.5:-6} & PA level 1\,W \\
+\val{level_pa_2w} & \val{33.0:1:-11.5:-9} & PA level 2\,W \\
+\val{level_pa_3w} & \val{34.8:1:-9.5:-9} & PA level 3\,W, used only with \val{pa_max_drive = -18.5} \\
+\val{levels_order} & \val{bench, bench9, pa_50mw, pa_100mw, pa_500mw, pa_1w, pa_2w, pa_3w} & the levels that the test uses, by name without \val{level_} \\
+\val{pa_max_drive} & \val{-20.5} & highest drive of a PA level, dB, a level above it is left out of the run. The program refuses a value above $-18.5$\,dB \\
+\val{band_min_hz}, \val{band_max_hz} & \val{430000000}, \val{440000000} & the band: the whole signal of each profile of the schedule must be inside, and the helper gets this range \\
+\val{quick_profiles} & \val{1, 2, 4, 8, 11} & profiles of the schedule \val{quick}, in this order at each level \\
+\val{full_profiles} & \val{1, 2, 3, 4, 7, 8, 9, 10, 11} & profiles of the schedule \val{full} \\
+\val{all_profiles} & \val{1, 2, 3, 4, 7, 8, 9, 10, 11} & profiles of the schedule \val{all} \\
+\val{skip_rule} & \val{yes} & a step without a link skips the weaker profiles of its family at the same level (profile 1: the whole level) \\
+\val{budget_quick_s}, \val{budget_full_s}, \val{budget_all_s} & \val{300}, \val{900}, \val{0} & time budget of a run of each schedule from the start of the later unit, s, 0 for no budget \\
+\val{plan_max_levels} & \val{0} & most levels in a run, 0 for every level that fits the distance \\
+\val{control_level} & \val{auto} & \val{auto}: the search uses the PA levels when the interlock allows them, \val{bench}: the bench level only \\
+\bottomrule
+\end{tabularx}
+
+The second table lists the keys of the search, the timing and the receiver. RX gain reduction R is
+the attenuation of the two attenuators (0 to 31.5\,dB each) and then of the LNA and the PGA, which
+the test sets so that the bursts arrive at \val{rx_target_dbfs}.
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}P{14mm}L@{}}
+\toprule
+\hd{Key} & \hd{Default} & \hd{Meaning} \\
+\midrule
+\val{wait_hello_s} & \val{3} & MAC HELLO interval and TX level step while the units search each other, s \\
+\val{scan_rx_db}, \val{scan_rx_s} & \val{0, 35}, \val{15} & without effect: the receiver starts at full gain \\
+\val{scan_hold_s} & \val{30} & a found setting is kept this long without messages, s \\
+\val{ctl_margin_db} & \val{12} & the control traffic uses the lowest level that the peer hears this far above the limit of profile 1, dB \\
+\val{ctl_raise_s} & \val{6} & one control level up after this time without an answer, s \\
+\val{wait_max_h} & \val{10} & give up waiting after this time, h (a listener listens until stopped) \\
+\val{call_tries} & \val{3} & caller: HELLOs per level before one level down \\
+\val{answer_tries} & \val{3} & listener: HELLOs per level of its answer before one level down \\
+\val{answer_s} & \val{120} & listener: silent again after this time without a message of the caller, s \\
+\val{link_timeout_s} & \val{20} & no two-way link in a step after this time is \val{no link}, s \\
+\val{lost_s} & \val{180} & no answer on the control channel for this time is \val{peer lost}, s \\
+\val{max_failed_runs} & \val{3} & runs without a result, then the session ends \\
+\val{rx_target_dbfs} & \val{-25} & level of the bursts at the receiver that R aims at, dBFS \\
+\val{rx_max_reduction_db} & \val{100} & largest R that the plan counts on, dB \\
+\val{rx_strong_dbfs} & \val{-10} & a level is skipped as too strong above this at its R, dBFS \\
+\val{rx_overload_dbfs} & \val{-3} & frames above this are an overload, dBFS \\
+\val{rx_energy_dbfs} & \val{-6} & energy above this without frames is an overload, dBFS \\
+\val{rx_bad_dbfs} & \val{-10} & a burst with a bad CRC above this is an overload, dBFS \\
+\val{clip_extra_db} & \val{6} & extra reduction for a clipped burst, dB \\
+\val{rx_correct_db} & \val{8} & the link check corrects R when the level is further off the target, dB \\
+\val{weak_margin_db} & \val{10} & a level is skipped as too weak when the SNR is this far below the limit of the profile, dB \\
+\val{port} & \val{17030} & UDP port of the control messages between the two units on \val{radio0} \\
+\val{mon_port} & \val{17018} & UDP port on 127.0.0.1 where the test receives the monitor records of its \prog{fartd} \\
+\bottomrule
+\end{tabularx}
+
+The third table lists the keys of the sound card, the I/Q captures and the battery. The volume of
+the sounds is \val{volume} of \file{ui.conf} (section~\ref{sec:files-uiconf}).
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}P{20mm}L@{}}
+\toprule
+\hd{Key} & \hd{Default} & \hd{Meaning} \\
+\midrule
+\val{sound_card} & \val{0} & ALSA card of the mixer, for the sounds of the test and the tones of the field UI \\
+\val{sound_device} & \val{plughw:0,0} & ALSA device of the player \\
+\val{iq_format} & \val{sc16} & I/Q captures of the receiving unit: \val{sc16} (4 bytes per sample) or \val{cf32} (8 bytes) \\
+\val{iq_budget_mb} & \val{1000} & captures per run and unit, MB \\
+\val{min_free_gb} & \val{4} & no capture below this free space on \file{/}, GB \\
+\val{vbat_min} & \val{6.8} & end of the run below this battery voltage, V \\
+\val{soc_min} & \val{10} & end of the run below this state of charge, \% \\
+\val{vbat_start_min} & \val{7.0} & no start below this battery voltage, V \\
+\val{sag_max} & \val{0.8} & the PA steps end when the voltage sags more than this below idle in a PA step, V \\
+\bottomrule
+\end{tabularx}
+
+\section{pa-test.conf}
+
+\file{/etc/fart/pa-test.conf} holds options of the standalone PA test, which
+\prog{fart-pa-test@.service} passes with \opt{--config}. Each line is a long option of
+\prog{fart-pa-test} without the two dashes, as \val{key = value} or as \val{key} alone for a
+switch. A line that starts with a hash sign (\#) is a comment, and so is the rest of a line after
+it.
+The options of the file come before those of the command line, so the command line wins. Any option
+of section~\ref{tool:fart-pa-test} may appear. The template sets only
+\val{freq = 438100000} and has the other options with their defaults as comments: \val{callsign},
+\val{steps}, \val{extra}, \val{top}, \val{train}, \val{rate}, \val{power-bursts}, \val{pause},
+\val{sync}, \val{gap}, \val{vbat-min}, \val{vbat-start}, \val{sag-max}, \val{ibat-max} and
+\val{temp-max}.
+
+\section{ui.conf}\label{sec:files-uiconf}
+
+\file{/var/lib/fart-field/ui.conf} holds the settings of the field UI that are not radio settings.
+The UI writes the whole file when one of them changes, and reads it at its start. A value out of
+its range is ignored, and the default stays. \val{search_offsets_hz}, \val{search_dwell_s} and
+\val{link_hello_ms} can only be changed here with an editor.
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}P{34mm}L@{}}
+\toprule
+\hd{Key} & \hd{Default} & \hd{Meaning, range} \\
+\midrule
+\val{volume} & \val{60} & volume of every sound of the field UI and of the field test, 0 to 100\,\% (0: silence) \\
+\val{backlight_off_min} & \val{0} & the backlight of the display goes off after this many minutes without a key: 0 (never), 1, 5, 10, 30 or 60 \\
+\val{tone} & \val{rssi} & pitch of the aiming tone from the RSSI, or from the SNR with \val{snr} \\
+\val{search_offsets_hz} & \val{0, 2000, -2000, 4000, -4000} & frequency offsets of the search, up to 16 values of at most 50\,kHz each, Hz \\
+\val{search_dwell_s} & \val{4.0} & search time per offset, 0.5 to 120\,s \\
+\val{aim_hello_ms} & \val{500} & HELLO interval while aiming, 200 to 5000\,ms \\
+\val{peer} & \val{0x0000} & node address of the link peer chosen in HEAR, 0 for none \\
+\val{link_hello_ms} & \val{2000} & HELLO interval while the link searches, 200 to 10000\,ms \\
+\bottomrule
+\end{tabularx}
+
+\section{Station key and known keys}
+
+\file{/etc/fart/station.key} is the secret Ed25519 key of the unit: exactly 32 bytes of seed with
+mode 0600, and \prog{fartd} refuses a key file that the group or others may read.
+\file{station.key.pub} holds one line,
+
+\begin{code}
+N0CALL-7 3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c
+\end{code}
+
+with the callsign in upper case and the public key as 64 hex digits, which is the line that other
+stations put into their known keys. The installer, \prog{fartd} at its start and
+\prog{fart-keygen} make the pair when the key is missing, and never replace an existing key. A new
+key from SET, Station key of the field UI moves the old pair to \file{station.key.old} and
+\file{station.key.old.pub}, and the UI puts it back when \prog{fartd} does not start with the new
+key. The hex key in the example is a public test vector of RFC 8032~\cite{rfc8032}, so do not use it.
+
+\file{/etc/fart/known_keys} holds the keys of the other stations, one key per line:
+
+\begin{code}
+CALLSIGN PUBKEY [hotspot] [deny] [heard] [since=TIME]
+\end{code}
+
+\val{CALLSIGN} has 1 to 16 characters of A to Z, 0 to 9, \val{-}, \val{/} and \val{.}, and
+\val{PUBKEY} is the public key as 64 hex digits. One key may appear only once, and a callsign has
+one verified key (a key without the marks \val{deny} and \val{heard}), so \prog{fartd} refuses a
+file with two verified keys of one callsign. Give each device of an operator its own callsign with
+a suffix such as \val{N0CALL-7}. The marks mean:
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}L@{}}
+\toprule
+\hd{Mark} & \hd{Meaning} \\
+\midrule
+\val{hotspot} & this key may act as a hotspot (BEACON, ACCEPT, REJECT) \\
+\val{deny} & \prog{fartd} refuses control frames signed with this key \\
+\val{heard} & \prog{fartd} heard this key on the air with this callsign and it has not been verified yet, \cmd{trust} removes the mark \\
+\val{since=TIME} & when the line came into the file, UTC, as \val{2026-11-23T01:02:03Z} \\
+\bottomrule
+\end{tabularx}
+
+Text after a hash sign (\#) is a comment, and an empty line is allowed. \prog{fartd} writes the file
+itself: a new key that it hears goes in with \val{heard}, at most one in 5\,s, and when the file
+already holds 64 heard keys, \prog{fartd} removes the oldest heard key before it adds another. Verified and denied keys are never removed by
+\prog{fartd}. \cmd{trust}, \cmd{deny} and \cmd{forget} change one line and keep the others and the
+comments, and like \cmd{replace} they write the new file and its directory to the storage before
+they answer, so a power cut right after the answer finds the change. A key heard on the air is
+written without that, because any station can cause such a write and a wait for the storage would
+stall the station. On a file system that does not order a rename after the data of the new file,
+as ext4 does, a power cut just after such a
+write can therefore leave an older or an empty file. After each change \prog{fartd} reads the
+file again. An error in a line stops the
+start of \prog{fartd} with the line number. \file{configs/known_keys.example} of the source tree is
+a commented example.
+
+\section{node-address}
+
+\file{/etc/fart/node-address} is the file of \key{station.address_file}. \prog{fartd} writes it when
+its automatic node address is not the address of its callsign, which happens after a conflict or
+after \cmd{address new}, and removes it when the address is the one of the callsign again. It has a
+comment line and two lines:
+
+\begin{code}
+# node address of fartd, see [station] address_file
+address=0x1a2b
+callsign=N0CALL
+\end{code}
+
+At the start an address of 1 to 0xFFFE from this file is used when the callsign is the callsign of
+the station (case does not matter), so a file of another callsign is ignored. \prog{fart-link}
+reads it too, to know the address of the station before \prog{fartd} runs.
+
+\section{txpower-level}
+
+\file{/etc/fart/txpower-level} is the file of \key{txpower.level_file}, used with
+\key{txpower.index} \val{= last}. \prog{fartd} writes it when the operator chooses a TX level with
+\cmd{txpower}, and only then, with a comment line and three lines:
+
+\begin{code}
+# TX level of fartd chosen last, see [txpower] level_file
+index=2
+name=50mW
+dbm=17.0
+\end{code}
+
+At the start \prog{fartd} takes the stored level when the configuration of this start allows it.
+A stored level that \key{txpower.pa_allow} or \key{txpower.pa_max_drive_db} do not allow any more
+gives the highest allowed level at or below its power, and the log says why. The file keeps the
+choice, so the level comes back when the limit is raised again. It is written with a temporary
+file, \val{fsync} and a rename, so a power cut leaves the old file or the new one.
+
+\section{auth-state}
+
+\file{/var/lib/fart/auth-state} is the file of \key{auth.state_file}: the counters of the signed
+control frames, so that a restart does not accept a recorded frame again. \prog{fartd} reads it at
+the start and writes it every 60\,s and at the stop. The first value is the counter of the station
+itself. During a periodic save \prog{fartd} stores this counter plus 120000\,ms, two periods of the
+save, so after an unexpected
+stop between two saves the restarted daemon uses a counter higher than any it used before. Then comes one line per key of another station
+with its key id (16 hex digits) and its last counter:
+
+\begin{code}
+# fartd: replay state of the signed control frames
+self 1795512345678
+3d4017c3e843895a 1795512340001
+\end{code}
+
+A missing file is no error. The installer makes the directory \file{/var/lib/fart}.
+
+\section{chargerd.conf and gnssd.conf}
+
+\file{/etc/linht/chargerd.conf} and \file{/etc/linht/gnssd.conf} are the configuration files of
+the two daemons of the M17 Project (sections~\ref{tool:linht-chargerd} and \ref{tool:linht-gnssd}).
+The installer copies them from the templates of the LinHT-utils commit that it builds, and at an
+upgrade it adds the new keys of the templates and keeps the values that you set, except
+\val{settings} of \file{gnssd.conf}, which the installer always sets empty so that GNSS stays on
+(section~\ref{tool:linht-gnssd}). The file of a daemon that the image ships itself stays as the
+image made it, except that \val{settings} key, which the installer also empties when the
+\prog{linht-gnssd} of the image knows it. Their keys are
+documented by LinHT-utils. The installer reads two keys of \file{gnssd.conf}, shows them in its
+summary and reports a value that the daemon does not take:
+
+\begin{tabularx}{\linewidth}{@{}P{24mm}P{16mm}L@{}}
+\toprule
+\hd{Key} & \hd{Default} & \hd{Meaning} \\
+\midrule
+\val{system_clock} & \val{auto} & \val{auto}: step the system clock at a stable fix when it is before the build year or differs from the receiver by more than \val{time_sync_threshold_s}, unless NTP keeps it synchronised. \val{always}: also against NTP. \val{off}: never \\
+\val{rtc} & \val{on} & \val{on}: write the battery-backed RTC at the first stable fix, after each step and then once per hour. \val{off}: never \\
+\bottomrule
+\end{tabularx}
+
+\section{Systemd units}
+
+The installer puts the units into \file{/etc/systemd/system} and enables
+\prog{rtc1-hctosys.service}, \prog{linht-chargerd.service}, \prog{linht-gnssd.service} and
+\prog{fart-field.target}. The units of the two daemons come from the image when it has them, and the
+installer then only enables a daemon that the image ships disabled. The other units are started by a target, by the field UI or by hand.
+
+\begin{tabularx}{\linewidth}{@{}P{38mm}P{40mm}L@{}}
+\toprule
+\hd{Unit} & \hd{Starts} & \hd{When} \\
+\midrule
+\prog{fart-field.target} & \prog{fartd.service}, \prog{fart-field-log.service}, \prog{fart-field-ui.service} & at boot (enabled), \val{fart-mode on} \\
+\prog{fartd.service} & \prog{fartd} \opt{-c} \file{/etc/fart/fartd.ini} in \file{/run/fart}, and \val{fart-uplink stop} after it & with \prog{fart-field.target} or \prog{fart-link.target}, again 5\,s after a failure, restarted by \val{fart-mode role-apply} \\
+\prog{fart-field-log.service} & \prog{field-log.py} \val{run --period 5} & with \prog{fart-field.target} \\
+\prog{fart-field-ui.service} & \prog{fart-field-ui} & with \prog{fart-field.target} \\
+\prog{fart-field-test@.service} & \prog{fart-field-test} \val{run --schedule} \%i & by the field UI, \%i is \val{quick}, \val{full} or \val{all}, it stops \prog{fartd.service} and starts it again at the end \\
+\prog{fart-pa-test@.service} & \prog{fart-pa-test} \opt{--mode} \%i & by the field UI, \%i is \val{dry} or \val{real}, it stops \prog{fartd.service}, runs \prog{fart-pa-safe} at the end and starts \prog{fartd.service} again \\
+\prog{fart-link.target} & \prog{fartd.service}, \prog{fart-link-net.service}, \prog{fart-link-quiet.service}, \prog{linht-gnssd.service} & \val{fart-link on}, or at boot after \val{fart-link enable} \\
+\prog{fart-link-net.service} & \prog{fart-link} \val{run} & with \prog{fart-link.target} \\
+\prog{fart-link-quiet.service} & \val{linht-chargerd quiet 0} & with \prog{fart-link.target} when \val{charge = no}, tried again every 2 minutes \\
+\prog{linht-chargerd.service} & \prog{linht-chargerd} & at boot (enabled) \\
+\prog{linht-gnssd.service} & \prog{linht-gnssd} & at boot (enabled) \\
+\prog{rtc1-hctosys.service} & \val{hwclock --hctosys -f /dev/rtc1 --utc}, then \val{touch /run/rtc1-hctosys} & at boot, before \val{time-sync.target}: the system clock from the battery-backed RTC, and the mark for the field UI that it did so \\
+\bottomrule
+\end{tabularx}
+
+Image v0.2.0 has its own \prog{rtc1-hctosys.service} in \file{/lib/systemd/system}, which ignores a
+failed read of the RTC. The installer then keeps that unit and adds only the drop-in
+\file{/etc/systemd/system/rtc1-hctosys.service.d/50-fart-mark.conf}. The drop-in reads
+\file{/dev/rtc1} once more after the unit and makes the mark \file{/run/rtc1-hctosys} only when the
+read succeeds, because the driver of the AB1805 refuses every read after an oscillator failure.
+The uninstallation removes the drop-in and leaves the unit of the image enabled.
+
+\prog{fartd.service}, \prog{fart-field-ui.service} and \prog{fart-field.target} conflict with the
+stock GUI \prog{linht-gui-test.service}, because both would drive the radio and the display. Before
+\prog{fartd} starts, \val{fart-mode radio-owner start} stops \prog{linht-zmq-proxy} for the
+\val{alsa} backend, and after it stops the proxy starts again when it is enabled at boot.
+\prog{fartd} finds \prog{fart-uplink} (\key{net.netfilter_cmd}) in \file{/opt/fart/bin}, which the
+unit puts first in its \val{PATH}, and \val{fart-uplink stop} after \prog{fartd} removes the NAT table
+\val{fart_linht} of a \prog{fartd} that did not end by itself. \prog{fart-field-ui.service} may write
+\file{/etc/systemd/network}, because \val{fart-mode role-apply}, which the UI runs, writes the drop-in
+of the USB network there. The
+installer also sets the SoC watchdog to 30\,s in
+\file{/etc/systemd/system.conf.d/10-watchdog.conf}, which is active after a reboot. Image v0.2.0 sets
+the same in \file{/lib/systemd/system.conf.d/10-linht-watchdog.conf}, so the installer then leaves
+its own file out and removes the one of an earlier installation.
+
+\section{D-Bus names}
+
+Two names on the system D-Bus belong to the daemons of the M17 Project, and the installer puts their
+policies into \file{/etc/dbus-1/system.d}:
+
+\begin{tabularx}{\linewidth}{@{}P{50mm}P{48mm}L@{}}
+\toprule
+\hd{Name} & \hd{Object} & \hd{Used by} \\
+\midrule
+\val{org.m17project.linht.Charger1} & \val{/org/m17project/linht/Charger1} & \prog{fart-linht-ctl} (quiet lease), the field UI and the field logger (battery) \\
+\val{org.m17project.linht.Gnss1} & \val{/org/m17project/linht/Gnss1} & the field UI and the field logger (fix, position, time) \\
+\bottomrule
+\end{tabularx}
+
+\section{Data directories}
+
+The tests and the logger keep their data in \file{/var/lib}, which survives a reboot, and their
+runtime files in \file{/run}, which does not. The JSON lines files have one JSON object per line,
+each written with one \val{write()} and synced, so a power cut loses at most the last line.
+
+\begin{tabularx}{\linewidth}{@{}P{38mm}L@{}}
+\toprule
+\hd{Directory} & \hd{Content} \\
+\midrule
+\file{/var/lib/fart} & \file{auth-state} of \prog{fartd} \\
+\file{/var/lib/fart-field} & one session directory of the field logger per start, \file{UTC-CALLSIGN/} with \file{meta.json} (written once), \file{samples.jsonl} (one sample per period), \file{frames.jsonl} (one record per monitor frame) and \file{events.jsonl} (events of the UI and of \val{field-log.py event}), the link \file{current} to the active session, \file{ui.conf}, \file{ui-events.jsonl}, the events of the UI while no session runs, and \file{iq/} with the SigMF recordings of the waterfall (\key{rec.dir}, at most 200\,MB) \\
+\file{/var/lib/fart-ftest} & one directory per field test run, \file{RUNID-UNIT/}, where UNIT is the callsign and the node address, with \file{meta.json}, \file{events.jsonl}, \file{steps.jsonl}, \file{battery.jsonl}, \file{frames-STEP.jsonl}, \file{fartd-STEP.ini} and \file{fartd-STEP.log}, the I/Q captures in \file{iq/} and \file{summary.json}, one \file{session-START-HOST.jsonl} per session \\
+\file{/var/lib/fart-patest} & one directory per PA test, \file{UTC-dry/} or \file{UTC-real/}, with \file{schedule.json}, \file{events.jsonl}, \file{steps.csv}, \file{tele.csv} (battery and temperatures) and \file{fartd.log} \\
+\file{/run/fart} & the control socket \file{fartd.ctl} \\
+\file{/run/fart-field} & \file{status.json} of the field logger for the UI \\
+\file{/run/fart-ftest} & \file{status.json} and \file{results.txt} of the field test, and the files \file{antenna}, \file{role} and \file{stop} that the UI writes \\
+\file{/run/fart-patest} & \file{status.json} of the PA test, its \file{fartd.ctl}, and the files \file{confirm} and \file{stop} that the UI writes \\
+\file{/run/fart-link} & \file{status.json} of the link mode \\
+\file{/run/fart-field-ui} & \file{link}: the link of the UI is on, it stays over a restart of the UI and not over a boot \\
+\bottomrule
+\end{tabularx}
+
+\prog{field-analyse.py} and \prog{field-test-analyse.py} read copies of these directories
+(chapter~\ref{ch:tools}). The installer keeps its backups in \file{/var/backups/fart} and copies of
+its log in \file{/opt/fart/log} (chapter~\ref{ch:linht-install}).
+
+\section{Log}
+
+\prog{fartd}, the field logger, the field UI, the tests and the link mode write their messages to
+standard error, and systemd puts them into the journal of their unit. You read them with
+\prog{journalctl}, for example:
+
+\begin{code}
+journalctl -u fartd -f
+journalctl -u fart-field-test@quick -b
+\end{code}
+
+The stock image keeps \file{/var/log} in RAM, so what is written there is lost at a reboot. Copy
+what you want to keep, and the data directories above, to a PC before you switch the unit off.

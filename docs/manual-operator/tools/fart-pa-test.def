@@ -1,0 +1,99 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-pa-test in the manual and its man page (gen-reference.py). */
+TOOL("fart-pa-test", 8, "standalone PA test of the LinHT")
+SYNOPSIS("fart-pa-test --mode dry|real [options]")
+SYNOPSIS("fart-pa-test --print-schedule [--json] [options]")
+WARNING("The real mode transmits with the external PA, up to about 3 W. Run it only with an amateur "
+    "radio licence and with an antenna or a dummy load on the antenna connector.")
+P("@prog{fart-pa-test} is the standalone PA test of the LinHT, which the field UI starts as "
+    "@prog{fart-pa-test@dry.service} or @prog{fart-pa-test@real.service} with @opt{--config} "
+    "@file{/etc/fart/pa-test.conf}. It runs on the battery of the transmitting unit, starts its "
+    "own @prog{fartd} for each run of its schedule (configuration and control socket in the run "
+    "directory, so the field UI cannot change the level), sends the bursts, reads the battery, "
+    "the CPU temperature and the PA enable line, and stops on its stop rules. It always ends with"
+    " @prog{fart-pa-safe}. The dry mode runs the whole schedule with the PA disabled. "
+    "@opt{--print-schedule} prints the plan without hardware, and with @opt{--json} as JSON.")
+P("The first table lists the options of the schedule. A drive is the mixer gain plus the DAC "
+    "gain of the SX1255 in dB, at the digital level TL ('tx_level', default 0.5).")
+TABLE("Option", "Meaning, default", "38mm")
+ROW("@opt{--mode} 'dry|real'",
+    "'dry' by default, 'real' needs the confirmation of the field UI or "
+    "@opt{--i-have-a-licence-and-an-antenna}")
+ROW("@opt{--callsign} 'CALL'",
+    "the callsign of '[station]' in @opt{--base}")
+ROW("@opt{--freq} 'HZ'",
+    "438100000")
+ROW("@opt{--steps} 'LIST'",
+    "drive steps 'MIX:DAC[:TL],...', rising, default 13 steps from -24.5 to -7.5 dB of drive")
+ROW("@opt{--extra} 'LIST'",
+    "16-QAM steps at TL 1.0, '-7.5:-6:1,-7.5:-3:1', 'none' for none")
+ROW("@opt{--top} 'DB'",
+    "leave out the steps above this drive")
+ROW("@opt{--no-gmsk}, @opt{--no-qam}",
+    "leave out the GMSK steps or the 16-QAM steps")
+ROW("@opt{--train} 'N', @opt{--rate} 'R'",
+    "short bursts per step, 6, and per second, 4")
+ROW("@opt{--gmsk-size} 'B', @opt{--qam-size} 'B'",
+    "bytes of a short GMSK burst, 60, and of a 16-QAM burst, 200")
+ROW("@opt{--power-size} 'B', @opt{--power-bursts} 'N'",
+    "bytes of a long GMSK burst, 1400, and long bursts per step, 2")
+ROW("@opt{--qam-power-bursts} 'N'",
+    "16-QAM long bursts per step, 2")
+ROW("@opt{--qam-power-frames} 'N'",
+    "frames back to back in one 16-QAM long burst, 3")
+ROW("@opt{--pause} 'S'",
+    "pause with the PA off between steps, 8 s")
+ROW("@opt{--sync} 'S', @opt{--gap} 'S'",
+    "sync phase at the start, 20 s, and the gap after it, 15 s")
+ROW("@opt{--id} 'N'",
+    "identification bursts, 5")
+ROW("@opt{--sync-pa}",
+    "sync and identification at the lowest PA step (outdoors, long distance; real mode only)")
+P("The second table lists the stop rules, the paths and the switches of the run.")
+TABLE("Option", "Meaning, default", "38mm")
+ROW("@opt{--vbat-min} 'V'",
+    "stop below this battery voltage, 6.8 V")
+ROW("@opt{--vbat-start} 'V'",
+    "no start below this battery voltage, 7.4 V")
+ROW("@opt{--sag-max} 'V'",
+    "largest sag of the battery voltage in a step, 0.4 V")
+ROW("@opt{--ibat-max} 'A'",
+    "largest battery current, 2.5 A")
+ROW("@opt{--temp-max} 'C'",
+    "largest CPU and charger die temperature, 70 degC")
+ROW("@opt{--base} 'FILE'",
+    "@file{/etc/fart/fartd.ini}")
+ROW("@opt{--fartd} 'PATH'",
+    "@file{/opt/fart/bin/fartd}")
+ROW("@opt{--helper} 'PATH'",
+    "@file{/opt/fart/bin/fart-linht-ctl}")
+ROW("@opt{--pa-safe} 'PATH'",
+    "@file{/opt/fart/bin/fart-pa-safe}")
+ROW("@opt{--chargerd} 'CMD'",
+    "'linht-chargerd status --json', 'none' for off")
+ROW("@opt{--cpu-temp} 'PATH'",
+    "@file{/sys/class/thermal/thermal_zone0/temp}, 'none' for off, which only the dry mode "
+    "accepts, so that a test on a PC does not read the temperature of the PC")
+ROW("@opt{--run-dir} 'DIR'",
+    "@file{/run/fart-patest}")
+ROW("@opt{--log-dir} 'DIR'",
+    "@file{/var/lib/fart-patest}, one directory per test")
+ROW("@opt{--config} 'FILE'",
+    "read options from FILE first: each line is a long option without the dashes, 'key = value' "
+    "or 'key' alone")
+ROW("@opt{--confirm-file} 'FILE'",
+    "the confirmation of the real mode, default @file{RUN_DIR/confirm}. It counts when it is at "
+    "most 120 s old and holds 'antenna=yes' and 'usb=no'")
+ROW("@opt{--i-have-a-licence-and-an-antenna}",
+    "the real mode without the confirmation file")
+ROW("@opt{--allow-usb}",
+    "the real mode also with USB power, without the battery rule")
+ROW("@opt{--print-schedule}, @opt{--json}",
+    "print the plan, or the plan as JSON, and exit")
+ROW("@opt{-h}, @opt{--help}",
+    "print the usage text")
+P("The test stops on 'SIGTERM', 'SIGINT' and 'SIGHUP' and when the file @file{RUN_DIR/stop} "
+    "appears. The exit status is 0 when the whole schedule ran, 1 when it stopped after a run had"
+    " started, and 2 for a usage error, a refused real mode, a failed start condition or a stop "
+    "before the first run. The logs of a test are in @file{/var/lib/fart-patest} "
+    "(@see{ch:linht-files}).")

@@ -1,0 +1,74 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against platform/rpi-sx1255/configs/fartd.ini ([txpower] levels, the RX gains),
+% platform/linht/configs/fartd.ini ([txpower] levels, pa_allow), platform/rpi-sx1255/ctl (no PA
+% control) and the chapter "Link budget" of the manual (the range table is copied from it). The other
+% numbers carry their formula: plane earth loss 40 dB per decade of distance and 20 log(h) per
+% antenna height, SNR as Es/N0 per symbol (manual, link budget), symbol rates 20.8 and 100 kBd.
+\section{A reliable link}\label{gs:reliable}
+
+A \FART{} link needs a certain SNR at the receiver for its profile, and everything in this chapter is
+a way to get that SNR or to need less of it. In the order in which they usually help, these are the
+antennas, the profile, the transmit power and a clean channel.
+
+\subsection{Antennas}
+
+At 438\,MHz the antenna and its height matter more than the power. Between two antennas near the
+ground the signal falls with the fourth power of the distance (40\,dB per decade). Doubling the power adds only about 19\,\% to the range ($10^{3/40} = 1.19$).
+Lifting one antenna from 1.5 to 10\,m above the ground, on the other hand, gains about 16\,dB on the
+same path ($20\log_{10}(10/1.5) = 16.5$\,dB in the same plane earth model). With a clear line of sight the loss falls with only the
+square of the distance, which is why a station on a hill or a roof reaches tens of kilometres with
+little power. Use a vertical antenna for 70\,cm at both ends, or two Yagi antennas aimed at each
+other for a long fixed link, and use the same polarisation at both ends. Put the antenna of a Pi
+outdoors and as high as you can, with a short low-loss cable, because 10\,m of thin coaxial cable
+can lose several dB at this frequency.
+
+\subsection{Profile}
+
+Profile 1 is the right start for a new link, because it decodes the weakest signal of all profiles.
+Once the link works, look at the SNR on the Stations page and move to a faster profile only when the
+SNR leaves room for it, or let the rate selection do it (chapter~\ref{gs:profiles}). A profile of the
+25\,kHz class also gets about 7\,dB more SNR than one of the 110\,kHz class from the same signal,
+because its receiver takes in only a fifth of the noise bandwidth
+($10\log_{10}(100/20.8) = 6.8$\,dB for 100 against 20.8\,kBd), so a weak link stays in the
+25\,kHz class.
+
+\subsection{Transmit power}
+
+The HAT has no power amplifier, and its four levels give about $-20$, $-10$, $-4$ and $-1$\,dBm on
+the connector. These are estimates, because the loss between the SX1255 and the connector has not
+been measured yet, and $-1$\,dBm is less than 1\,mW. That is enough for a link across a room or a
+garden, and with good antennas and a line of sight for much more, but its range has not been
+measured or calculated yet. The helper of the HAT cannot key an external amplifier, so a HAT
+station stays below 1\,mW for now.
+
+The LinHT has a PA with levels from 50\,mW to 2\,W (3\,W after raising a limit), which the PA
+lock keeps off until the operator
+opens it on the unit (chapter~\ref{gs:linht}). The manual estimates these ranges for two LinHT
+handhelds with their whips at 1.5\,m on profile 1:
+
+\begin{tabularx}{\linewidth}{@{}P{20mm}LLL@{}}
+\toprule
+\hd{TX power} & \hd{Flat open ground} & \hd{Suburb, median place} & \hd{Suburb, 90\,\% of places}\\
+\midrule
+50\,mW & 2.5\,km & 1.0\,km & 608\,m\\
+500\,mW & 4.4\,km & 1.8\,km & 1.1\,km\\
+2\,W & 6.2\,km & 2.6\,km & 1.5\,km\\
+\bottomrule
+\end{tabularx}
+\capt{Calculated ranges at a frame loss of 1\,\%: plane earth for open ground and ITU-R P.1411~\cite{p1411} for a
+suburb. Treat each value as correct within a factor of 2.}
+\medskip
+
+Use the lowest level that keeps the link working. It disturbs fewer stations, and a receiver close
+to a strong transmitter can be overloaded. Keep the received signal below about $-40$\,dBm, and keep
+a LinHT with the PA on at least 3\,m away from another unit. On the Pi the receive gains of the SX1255 (LNA and PGA, 24\,dB each after the installation) are on
+the Status page. The waterfall shows \val{CLIP} when a strong station overloads the receiver. \detailsch{ch:link-budget}
+
+\subsection{A clean channel}
+
+Choose a frequency on which the waterfall shows no other signal over some minutes, and check that the
+state \val{CHANNEL} stays \val{CLEAR}. Because \FART{} does not transmit while the busy channel
+detector sees a foreign signal (section~\ref{gs:mac}), an occasional repeater or a beacon nearby makes
+the link stop and start. The frequency correction on the Settings page helps when the other stations show a large carrier
+frequency offset (CFO) for your station. Every profile tolerates the offset of up to about 1.3\,kHz
+that two LinHT units can have between them.

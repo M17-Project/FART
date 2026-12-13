@@ -1,0 +1,1095 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes platform/linht/field-ui (src/ui.c, app.c, main.c, input.c, radio.c, tone.c, led.c, linkq.c) and systemd/fart-field-ui.service. Its screens are recorded from the UI code at build time (platform/linht/field-ui/dev/screens.sh).
+\chapter{The field UI}\label{ch:linht-field-ui}
+
+The field UI, \prog{fart-field-ui}, uses the display and the keypad of the LinHT while \FART{} is
+installed. We wrote it so that two operators can set up and check a link in the field without a
+PC. Each of them sees which stations the unit hears, aims a directional antenna at the other unit
+with the help of a tone, sets the radio, switches the link on with the PTT and checks it with a
+ping or a throughput test. This chapter describes the keys first, then the screens in the order in which you
+meet them in the field, then the settings, and at the end the warnings and questions that the UI
+can show. The two-unit field test, which also starts from this UI, has its own
+chapter~\ref{ch:linht-field-test}.
+
+The UI talks to \prog{fartd} only through its control socket, and it never opens the transceiver,
+the PA or the attenuators itself. It uses only the display, the keypad, the speaker for the tones
+and one GPIO line for the green LED. It runs as \prog{fart-field-ui.service}, which is part
+of \prog{fart-field.target}, so it starts at boot together with \prog{fartd} and the field logger
+(chapter~\ref{ch:linht-first-start}). Every action and every result is also written as one line to
+the session log of the field logger, so you can read at home what happened in the field
+(section~\ref{sec:op-logs}).
+
+\section{Keys, buttons and lights}\label{sec:ui-keys}
+
+The UI uses these keys of the LinHT keypad: \kbd{P1} and \kbd{P2}, \kbd{UP} and \kbd{DOWN},
+\kbd{ENTER}, \kbd{ESC}, and the digit keys with \kbd{*} and \kbd{\#}. Each key does the same on
+every screen, except in a number entry, as the following table shows:
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}L@{}}
+\toprule
+\hd{Key} & \hd{What it does}\\
+\midrule
+\kbd{P1}, \kbd{P2} & the previous or the next tab (STA, HEAR, SET, TEST), on every main screen, in
+  the PEER view and on the run screens. In a number entry \kbd{P1} deletes the last digit\\
+\kbd{UP}, \kbd{DOWN} & select a row. In a number entry they change the value by one step, and in a
+  list they move the selection\\
+\kbd{ENTER} & open a row, do an action, save an entry\\
+\kbd{ESC} & go back or cancel. It never changes a setting\\
+digits & numbers in an entry, and the callsign by multi-tap. \kbd{\#} changes the sign of the
+  frequency correction\\
+\kbd{*}, \kbd{\#}, digits elsewhere & nothing\\
+\bottomrule
+\end{tabularx}
+
+Figure~\ref{fig:linht-front} shows where the keys, the two side buttons and the connectors are on
+the handheld.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=0.125mm,y=-0.125mm]
+  \setlength{\linhtlabelwidth}{52mm}
+  \linhtfront
+  % the STA screen in the active area of the display (159 x 127 units from 190,382)
+  \node[inner sep=0pt,anchor=north west] at (190,382)
+    {\setlength{\lcdpx}{0.1242mm}\input{\screendir status}};
+  \linhtlabel{linht-antenna}{left}{100}{140}{\textbf{Antenna}, SMA}
+  \linhtlabel{linht-ptt}{left}{100}{395}{\textbf{PTT} (left side): held for 1.5\,s it switches the
+    link on or off}
+  \linhtlabel{linht-side}{left}{100}{490}{\textbf{Side button} (left side): the side menu while
+    it is held}
+  \linhtlabel{linht-green}{left}{100}{565}{\textbf{Green key}, \kbd{ENTER}: open, do, save}
+  \linhtlabel{linht-p1}{left}{100}{615}{\kbd{P1}: the previous tab}
+  \linhtlabel{linht-keypad}{left}{100}{690}{\textbf{Digits}: numbers, and the callsign by multi-tap}
+  \linhtlabel{linht-sma}{right}{440}{140}{\textbf{GNSS antenna}, SMA}
+  \linhtlabel{linht-knob}{right}{440}{200}{\textbf{Volume knob} with the power switch}
+  \linhtlabel{linht-led}{right}{440}{285}{\textbf{LEDs}: red while transmitting, green for the link}
+  \linhtlabel{linht-display}{right}{440}{365}{\textbf{Display}: callsign, link state and battery at
+    the top, the tabs at the bottom}
+  \linhtlabel{linht-usb}{right}{440}{525}{\textbf{USB-C} (right side): charging and the network to
+    the PC}
+  \linhtlabel{linht-red}{right}{440}{575}{\textbf{Red key}, \kbd{ESC}: back, cancel}
+  \linhtlabel{linht-nav}{right}{440}{620}{\textbf{Round key}, \kbd{UP} and \kbd{DOWN}: select a row
+    or step a value}
+  \linhtlabel{linht-p2}{right}{440}{665}{\kbd{P2}: the next tab}
+\end{tikzpicture}
+\caption{The LinHT from the front, with the keys that the field UI uses.}\label{fig:linht-front}
+\end{figure}
+
+There are no hidden shortcuts, because every action has its place in a menu or on one of the two
+side buttons. The digits act outside an entry only while the side button is held, in the side menu
+(section~\ref{sec:ui-side}). No key of the keypad switches the transmitter by itself.
+
+\subsection{Side button and PTT}
+
+The PTT and the side button of the unit act according to how long you hold them,
+as the following table shows:
+
+\begin{tabularx}{\linewidth}{@{}P{25mm}LL@{}}
+\toprule
+\hd{Button} & \hd{Short press} & \hd{Held}\\
+\midrule
+Side button & \multicolumn{2}{l}{the side menu, from the press until you release the button}\\
+PTT & nothing & for 1.5\,s: link on (on a busy channel after a question), or link off when it is
+  on\\
+\bottomrule
+\end{tabularx}
+
+The PTT acts only after the hold, so that a touch of the PTT in a pocket cannot switch the link.
+While the field test or the PA test runs, both buttons only serve the test, which means that the
+side button held for 1.5\,s stops the test, the side menu does not open and the PTT does nothing.
+
+Keep both buttons released while the UI starts, because it checks then whether the keypad driver
+of the image reports them inverted.
+
+\subsection{Volume knob}
+
+The UI does not read the volume knob. The level of every sound of the UI and of the field test
+comes from the row \val{Tone vol} of SET (section~\ref{sec:ui-set}), so the knob has no effect on
+them.
+
+\subsection{LEDs}
+
+The green LED shows the state of the link of the UI, and the UI drives it.
+The red LED shows that the transmitter is keyed, and the RF path helper of \prog{fartd} drives it.
+The patterns of the green LED are these:
+
+\begin{tabularx}{\linewidth}{@{}P{38mm}L@{}}
+\toprule
+\hd{Link state} & \hd{Green LED}\\
+\midrule
+\val{OFF} & off\\
+\val{SEARCHING} & fast blinking at 4\,Hz\\
+\val{CONNECTING} & a flash of 80\,ms for every new frame of the peer\\
+\val{ACTIVE}, \val{BUSY} & on, with a dark blink of 150\,ms every 3\,s\\
+\val{READY} & slow blinking, 1.5\,s on and 1.5\,s off (a hotspot without a client,
+  section~\ref{sec:ui-roles})\\
+\bottomrule
+\end{tabularx}
+
+The link states are explained in section~\ref{sec:ui-link}.
+
+\subsection{Key guard with the PA}
+
+The RF of a burst through the PA can reach the keypad and cause ghost key presses.
+While a TX power level with the PA is selected, the UI therefore asks \prog{fartd} at every key
+press when the transmitter was keyed, and it drops a press that came between 5\,ms before a burst
+and 50\,ms after it. A release always passes, and every dropped press goes to the log. If a key does
+not react during a long transmission, for example a throughput test with the PA, press it again in a
+gap between bursts or let the test end at its planned time.
+
+\section{The screen}\label{sec:ui-screen}
+
+The display has 160 by 128 pixels and shows 8 lines of at most 26 characters between a header and a
+footer. The header shows the callsign of the station on the left, the link state in a coloured box
+and the battery on the right. The footer shows the four tabs STA, HEAR, SET and TEST with the
+current one highlighted, or the keys that a sub-screen accepts, such as \val{ENT save  ESC cancel}.
+STA shows the local station and its link, HEAR lists the other stations, SET holds the settings
+and TEST the tests.
+
+The battery in the header is the state of charge in percent, or the battery voltage when the
+charger daemon has no state of charge, and \val{BAT--} when the charger daemon
+\prog{linht-chargerd} does not run. Its colour says what the charger does: white on battery, cyan
+while charging, green when full, amber when USB power is present but charging is disabled, and red
+for a charger fault or below 15\,\%. The callsign reads \val{FART} while \prog{fartd} has not reported
+one.
+
+The colours of the text have a fixed meaning on every screen. White text is what you must read,
+grey text is a label or something that is off, cyan is a measured or set value, green means good,
+amber asks for attention and red is a failure or a danger. A value that is not known is shown as
+\val{--}, never as an empty place or a zero. Short notes, such as \val{test in progress} or \val{no stations heard},
+ appear for 3\,s in an amber box above the footer. Results of the side button and of the link
+switch appear for 2\,s in a large box over the screen.
+
+\section{Local station (STA)}\label{sec:ui-sta}
+
+STA is the screen that you see after the start. The link is off at that point, so the unit does not
+transmit, and the screen shows only the local station.
+
+\screen{status}{STA after the start, with the link off, the PA locked and no GNSS fix yet.}
+
+The lines of STA have these meanings, from the top:
+
+\begin{tabularx}{\linewidth}{@{}P{22mm}L@{}}
+\toprule
+\hd{Line} & \hd{What it shows}\\
+\midrule
+carrier & the carrier frequency in MHz and, when it is not 0, the frequency correction in Hz. At the
+  right the PA lock: \val{PA} in red when the lock is open, a grey \val{PA} struck through in red when
+  it is locked\\
+profile & the PHY profile number and its name. While the rate selection of \prog{fartd} runs, the
+  line starts with \val{AUTO}: first \val{AUTO P7-13} with the profiles that the selection chooses
+  from, and after the first DATA frames with the link peer \val{AUTO TX P13 RX P12}, the profile of
+  this station's last DATA frame to the peer and of the peer's last DATA frame to this station. At the right \val{CAL}, the state of the TX carrier
+  calibration of the current power level: green while the pair is tracked, amber while the level
+  has no pair yet, runs its bootstrap or converges, grey when the calibration is off, and
+  \val{--} when \prog{fartd} does not report it\\
+\val{RF} & \val{RX}: the gain reduction of the receiver in dB, 0\,dB at full gain and amber when
+  reduced, or a grey \val{sleep} while the receiver sleeps with the link off
+  (section~\ref{sec:ui-rxsleep}). \val{TX}: the TX power level in dBm, amber for a level with the PA, with \val{*} when the
+  value is an estimate\\
+\val{IP} & the bytes received and sent through \file{radio0} since \prog{fartd} created it\\
+\val{GNSS} & the fix (\val{3D}, \val{2D} or \val{no fix}), the satellites used and the best
+  carrier to noise density ratio (C/N0, the signal of a satellite over the noise in 1\,Hz) in dB-Hz,
+  or \val{--} without the GNSS daemon\\
+\val{CPU} & the CPU temperature (amber above 75\,\textdegree C, red above 85\,\textdegree C) and the
+  load of each core in percent. At the right \val{HIZ} while the link keeps the charger in its
+  high-impedance state, with charging disabled (section~\ref{sec:op-charger})\\
+link & while the link is on: the link peer with its RSSI and SNR and the link quality at the
+  right (section~\ref{sec:ui-link}). While the link is off and the receiver awake, \val{channel busy 45 \%} or
+  \val{carrier +22 dB} in amber when \prog{fartd} detects a foreign signal on the channel
+  (section~\ref{sec:ui-busy}). A client and a hotspot show their network here
+  (section~\ref{sec:ui-roles})\\
+date & the date and time of the unit, local with the time zone, or UTC with a \val{Z}. While the
+  link is on, the laptop network takes the left part of this line and only the time stays. At the
+  right one letter says where the clock came from (see below)\\
+\bottomrule
+\end{tabularx}
+
+The \val{RF} values come from \prog{fartd} and describe the settings of the radio, not a
+measurement. RSSI on every screen is in dBFS, that is relative to the full scale of the receiver,
+and it is not calibrated to dBm. When the charger daemon refuses the high-impedance state,
+the CPU line shows \val{HIZ} in red with a short reason: \val{fault}, \val{lowbt} for a low battery,
+\val{chip}, or \val{--} when the charger daemon cannot be reached. The link then works, but with the
+noise of the charger in the receiver.
+
+The letter at the right of the date tells you whether you can trust the clock, which matters for the
+times in the session log and for the signatures of signed links:
+
+\begin{tabularx}{\linewidth}{@{}P{18mm}L@{}}
+\toprule
+\hd{Letter} & \hd{Source of the clock}\\
+\midrule
+\val{G} green & \prog{linht-gnssd} set the clock from a stable GNSS fix, or checked it and wrote the
+  RTC (the GNSS daemon reports the time of its last sync)\\
+\val{N} green & an NTP client keeps the clock, as the kernel reports it (the test of
+  \prog{timedatectl})\\
+\val{R} white & \prog{rtc1-hctosys.service} set the clock from the battery-backed RTC at boot, and
+  nothing has set it since\\
+\val{-} amber & none of these, or a clock before 2026, which was never set\\
+\bottomrule
+\end{tabularx}
+
+The GNSS comes first, because the images of the Rev B run an NTP daemon that reports a sync
+from its own clock alone. The UI reads these sources once in 2\,s without waiting for any of them.
+
+STA has two more pages, which \kbd{DOWN} shows one after the other and \kbd{UP} goes back through.
+The first one holds the information about the unit that you need when something goes wrong in the
+field or when you plan how long the unit can stay out:
+
+\begin{tabularx}{\linewidth}{@{}P{22mm}L@{}}
+\toprule
+\hd{Line} & \hd{What it shows}\\
+\midrule
+\val{FART} & the installed version of \FART{}, from \file{/opt/fart/VERSION}\\
+\val{up} & the time since the boot, in days, hours and minutes\\
+\val{clock} & the source of the clock, the same as the letter on STA, and how long ago it set the
+  clock\\
+\val{BAT} & the battery voltage, the state of charge and what the charger does, from
+  \prog{linht-chargerd}\\
+\val{cap} & the capacity of the battery that \prog{linht-chargerd} has learned, in Wh, with
+  \val{reliable} after the daemon has measured one discharge over 70\,\% of the capacity or two over
+  50\,\%, and \val{not reliable} in amber before\\
+\val{runtime} & on battery the time left until the critical state of charge, or \val{full in} with
+  the time to full while the unit charges\\
+\val{CPU} & the CPU temperature\\
+\val{load} & the load averages of the CPU over 1, 5 and 15\,minutes\\
+\bottomrule
+\end{tabularx}
+
+The second page shows the counters of the station. Its first line is the
+node address of this unit, in hexadecimal and in decimal, and the other lines are counters of the
+MAC and the PHY since \prog{fartd} started: frames sent and received, MSDUs (the IP datagrams that
+the MAC carries) delivered and dropped, retries and failures, CRC results, header errors and
+duplicates, the airtime of the transmitter in seconds and in percent, and the queue.
+
+\screen{counters}{STA, \kbd{DOWN} twice: the node address and the counters of the MAC and the PHY.}
+
+A client and a hotspot have one more page between these two, the network of their role
+(section~\ref{sec:ui-roles}), so their counters come after \kbd{DOWN} three times.
+
+\section{HEAR and the PEER view}\label{sec:ui-hear}
+
+HEAR lists the stations that \prog{fartd} hears. This section describes the list of a peer, the
+role of a station that links with other peers, and section~\ref{sec:ui-roles} the lists of a client
+and of a hotspot. The partners of a peer, that is the other peers with which it exchanges data,
+come first, two lines per station. The first line has the
+callsign (or the node address of a station that has not sent its callsign yet), a \val{*} at the
+link peer, the key mark of signed links and the time since the last frame, which turns amber after
+60\,s. The second line has the RSSI in dBFS, the SNR in dB and the carrier frequency offset (CFO) of
+the last frame in Hz. After the partners come the stations that the policy of signed links
+refused, each with the reason in red on its second line (section~\ref{sec:ui-keys-trust}), and then
+in grey, one line each, the hotspots (\val{H}) and clients (\val{C}) heard, with which a peer does
+not exchange data. A thin grey line separates these groups.
+
+\screen{hear}{HEAR with the link peer at the top, a station without a callsign, a station with an
+unconfirmed key and a refused station.}
+
+When the link peer that you chose earlier is not heard, it stays in the list as the last row with
+\val{not heard} and \val{link peer: aim here}. After a boot neither unit transmits while its link
+is off, so you open the peer from this row and aim at it before anything is heard.
+
+\kbd{ENTER} opens the PEER view of the selected station inside the HEAR tab. It shows the callsign
+(with \val{PEER} for the link peer) and the time since the last frame, the RSSI and the SNR in large
+digits, and the CFO as the mean of the last 8 frames. The lines below show the key of the station
+when it signs its frames, then \val{TX P13} and \val{RX P12} while the rate selection runs (the
+profiles of the last DATA frame in each direction), and then the actions, which you select with \kbd{UP} and \kbd{DOWN} and
+start with \kbd{ENTER}. \kbd{ESC} goes back to the list, and nothing in the PEER view jumps to
+another tab.
+
+\screen{peer}{The PEER view of the link peer, with a verified key.}
+
+The actions of the PEER view are these:
+
+\begin{itemize}
+\item \val{Aim (tone)} makes \prog{fartd} send a HELLO every 500\,ms (the row \val{Aim HELLO} of SET)
+  and plays a continuous tone whose pitch follows the RSSI or the SNR of the station. The
+  transmitter is switched on for as long as you aim, also when the link is off, because the HELLOs
+  must go out. \kbd{ENTER} on the row again stops it.
+\item \val{Tune to it} sets the frequency correction of this unit so that its carrier meets the
+  carrier of the station, using the mean CFO. It asks first, and only one unit of a pair may tune.
+\item \val{Search offsets} is for a station that is not heard at all because the crystals of the two
+  units are too far apart. The correction steps through a list of offsets (by default 0, +2000,
+  $-$2000, +4000 and $-$4000\,Hz around the correction at the start), 4\,s each and with aiming on,
+  until a frame of the station arrives. The search then stops and keeps that correction, and
+  \kbd{ENTER} on the row stops it earlier and goes back to the correction of the start. Run it on one
+  unit only.
+\item \val{Ping} sends 5 ICMP echo requests to the IPv4 address of the station, and the row then
+  shows the echoes received of those sent and the mean round trip time.
+\item \val{Perf test} asks for the number of minutes (1 to 60) and then runs a throughput test
+  (section~\ref{sec:ui-test}). The row shows the mean goodput afterwards.
+\item \val{Link with this station} makes the station the link peer, and it stays the link peer
+  after a restart. On the link peer the row reads \val{Link peer: clear}, which goes back to the
+  automatic choice.
+\item \val{Confirm key} or \val{Replace key}, \val{Deny key} and \val{Forget key} follow when the
+  station signs its frames (section~\ref{sec:ui-keys-trust}).
+\end{itemize}
+
+\screen{peer-aim}{Aiming: \val{AIM} at the right of the CFO line, HELLOs every 500\,ms and the tone.}
+
+Both operators aim at the same time, so each unit hears the other every 0.5\,s, and the UI reads
+\prog{fartd} every 0.3\,s while it aims. Turn the antenna slowly and stop at the highest tone. With
+\val{Tone by} set to RSSI the pitch goes from 300\,Hz at $-$110\,dBFS to 2400\,Hz at
+$-$10\,dBFS, and with SNR from 300\,Hz at 0\,dB to 2400\,Hz at 40\,dB. The scale is logarithmic, so
+every dB is the same musical step. The tone goes silent when the station has not been heard for 3\,s
+(or for three aiming intervals when they are longer), which tells you that the antenna points the
+wrong way.
+
+The confirmation of \val{Tune to it} shows in green \val{this unit tunes} or in red
+\val{tune on the other unit}. The unit with the higher node address tunes, so both operators see
+the same answer without talking. \kbd{ENTER} sets the new correction, which is the old correction plus
+the CFO, and \kbd{ESC} changes nothing.
+When you want to use one of the profiles 2 to 6 (the 25\,kHz profiles with QPSK and QAM), tune on
+profile 1 first, because its GMSK receiver accepts a larger CFO than those profiles do.
+
+A ping needs the IPv4 address of the station, which \prog{fartd} learns from its HELLO frames. A
+station without one gives the note \val{no IPv4 for ping}.
+
+\section{The link}\label{sec:ui-link}
+
+The link of the UI is a connection to one other station, the link peer. You choose it in the PEER
+view with \val{Link with this station}, and the UI keeps it in \file{ui.conf}. Without a choice, the
+link peer is the strongest partner heard. A client and a hotspot have link peers of their own
+(section~\ref{sec:ui-roles}). The first time, when no peer has been chosen on either
+unit, switch the link on at both units, so that both transmit and each takes the other as the
+strongest station.
+
+\subsection{Switching the link}
+
+The PTT held for 1.5\,s switches the link on, and held again switches it off. You hear three rising
+notes for on and three falling notes for off, and a large box shows \val{LINK ON} or \val{LINK OFF}
+for 2\,s. The row \val{Link} of SET does the same without the PTT, after a question
+(section~\ref{sec:ui-set}). Before the link goes on, the UI asks \prog{fartd} whether a foreign
+signal holds the channel, and when it does, the link stays off until you answer the question of
+section~\ref{sec:ui-busy}.
+
+\subsection{Receiver asleep while the link is off}\label{sec:ui-rxsleep}
+
+While the link is off and neither the waterfall nor a test runs, nothing on the unit needs the
+received samples. \prog{fartd} then stops the sample streams of the SX1255 and asks the RF path helper
+to switch the receiver off (\key{radio.rx_sleep} of \file{fartd.ini}, on by default on the LinHT).
+This saves CPU time and battery, and the unit decodes nothing in that time, so HEAR keeps the
+stations that it heard before. The row \val{RF} of STA shows \val{sleep} in place of the receiver
+gain. The control socket still answers, and the waterfall, a field test or a PA test wake the
+receiver at once.
+
+\screen{status-sleep}{STA with the link off: the receiver sleeps.}
+
+The busy channel detector needs about 3\,s of samples after a wake before it can say whether the
+channel is clear. When you switch the link on while the receiver sleeps, the UI therefore wakes it
+first, shows \val{LISTENING} with the seconds left, and only then switches the link on, or asks the
+question of section~\ref{sec:ui-busy} when the channel is busy. The PTT held again in this time
+leaves the link off. After the link goes off, the receiver sleeps again 2\,s later.
+
+At link on the UI switches the transmitter on with \cmd{tx on}, asks \prog{fartd} for a HELLO
+every 2\,s until the link is \val{ACTIVE} or \val{BUSY}, so that the peer finds this unit sooner,
+and starts the laptop network and the quiet charger when the rows \val{Laptop net} and
+\val{Charger} of SET ask for them. At link off it undoes all of this and ends aiming and the offset
+search. The state of the link is kept in \file{/run/fart-field-ui/link}, so the link survives a
+restart of the UI, but a boot or a power off ends it.
+
+\subsection{Link states}
+
+The header shows the state of the link in a coloured box, and the green LED shows it too. The
+states have these meanings:
+
+\begin{tabularx}{\linewidth}{@{}P{26mm}L@{}}
+\toprule
+\hd{State} & \hd{Meaning}\\
+\midrule
+\val{OFF} (grey) & the link is off\\
+\val{SEARCHING} (amber) & the link is on, but the peer has not been heard for 30\,s or never\\
+\val{CONNECTING} (cyan) & the peer is heard, but the link is not proven in both directions\\
+\val{ACTIVE} (green) & a frame of the peer came within 15\,s, its SNR is at least the limit of the
+  profile, and the peer answered a ping within 35\,s\\
+\val{BUSY} (amber) & the peer is heard with a good SNR, but the channel is full, so the pings come
+  late\\
+\val{READY} (cyan frame) & a hotspot with the link on and no client present
+  (section~\ref{sec:ui-roles})\\
+\val{NO FARTD} (red) & \prog{fartd} does not answer\\
+\bottomrule
+\end{tabularx}
+
+The limit of the SNR is about 3\,dB above the SNR at which the profile loses 1\,\% of its frames, and
+\val{ACTIVE} ends only 2\,dB below the limit, so that the state does not flicker at the edge. To
+prove the way back, the UI pings the peer once every 4\,s in \val{CONNECTING} and once every 10\,s in
+\val{ACTIVE} and \val{BUSY}. Two of these probes in a row without an answer end \val{ACTIVE}.
+
+\screen{link-search}{SEARCHING: the peer (here only its node address) has not been heard since the
+link went on 3\,s ago.}
+
+While the link is on, the link line of STA shows the peer, or \val{searching} with the time since the link
+went on, or \val{no stations heard} when there is no peer at all. A small amber \val{!} after the state in
+the header means that the UI requested transmission for the link or for aiming while \prog{fartd}
+kept the transmitter inhibited, for example because the CPU is too hot
+(section~\ref{sec:ui-warnings}).
+
+\screen{link-active}{ACTIVE: the peer line in green, \val{HIZ} in red because the charger daemon
+cannot be reached, and \val{NET off} because the laptop network is off.}
+
+\subsection{Link quality}
+
+While the link is on, the UI rates the link with the peer every second as \val{GOOD}, \val{POOR},
+\val{BUSY} or \val{QRM}, from the counters of \prog{fartd} over the last 6\,s and from the last ping. The word
+stands at the right of the peer line of STA and of the CFO line in the PEER view of the link peer.
+Use it to tell a weak signal from a busy channel. A weak signal calls for aiming again or trying
+another profile, while a busy channel calls for sending less traffic.
+
+\begin{tabularx}{\linewidth}{@{}P{22mm}L@{}}
+\toprule
+\hd{Quality} & \hd{When}\\
+\midrule
+\val{POOR} (red) & the SNR is below the limit of the profile, or at least half of the frames of
+  this unit are repeated, or a ping came late or was lost while the channel was quiet\\
+\val{BUSY} (amber) & the SNR is good, the channel or the queues are full and the pings come late,
+  but the frames of this unit are still acknowledged\\
+\val{GOOD} (green) & everything else, including a full channel that still delivers in time\\
+\val{QRM} (amber) & \prog{fartd} reported a busy channel while the link was on: a signal that is not
+  \FART{} holds the channel (section~\ref{sec:ui-busy}). The word stays until the link is off\\
+\bottomrule
+\end{tabularx}
+
+A new quality is shown only after it has held for 3\,s (6\,s back to \val{GOOD}). Every channel
+access of \FART{} costs the wait for the medium, the frame and its acknowledgement, so a stream of
+many small datagrams, for example a game, fills the channel long before the bytes would. The header
+shows \val{BUSY} in that case instead of falling back to \val{CONNECTING}, because the radio link
+itself is fine and aiming would not help. The aiming tone never follows the quality, only the RSSI
+or the SNR.
+
+\subsection{Laptop network}
+
+When the row \val{Laptop net} of SET is on, the link also starts the link mode, which connects the
+laptop on the USB link of this unit with the laptop of the peer (chapter~\ref{ch:linht-link-mode}).
+Its state is on the last line of STA: \val{NET up} in green with the stations that have a route and
+\val{PC} when a laptop has a DHCP lease, \val{NET starting} in amber during the first 20\,s,
+\val{NET down} in red when it should run but does not, and \val{NET off} in grey when the link is on
+and the laptop network is off. While the link mode should run and does not, the UI asks for it again
+every 20\,s. After a restart of the UI with the link on, the UI starts the link mode again, which
+changes nothing when it already runs.
+
+\screen{link-net}{The laptop network is up: a route to station 2, and a laptop on USB.}
+
+\section{A link in the field}\label{sec:ui-field-link}
+
+Two operators set up a link in the field in the following order, for example with a Yagi antenna on
+each unit. No PC is needed, and each operator does the same steps on his own unit:
+
+\begin{enumerate}
+\item Switch the unit on and wait until the display shows STA, which takes about one minute. The
+  link is off at that point, so the unit does not transmit yet.
+\item Mount the antenna on the connector.
+\item Open TEST, \val{Waterfall} and look at the frequency for half a minute
+  (section~\ref{sec:ui-waterfall}). When another station transmits there, tune to a quiet frequency
+  with \kbd{UP} and \kbd{DOWN} and take it with \val{yes} when you leave, and tell the other
+  operator.
+\item In SET set the same frequency and the same profile as the other unit, and then the TX power.
+  A level with the PA needs the PA lock open (section~\ref{sec:ui-set}).
+\item Open HEAR with \kbd{P2}. When the units were linked before, the link peer is in the list as
+  \val{not heard}. The first time, when no peer was chosen yet, hold the PTT for 1.5\,s on both
+  units, so that both transmit and each takes the strongest station heard as its link peer.
+\item Select the other unit with \kbd{UP} and \kbd{DOWN}, open its PEER view with \kbd{ENTER} and
+  choose \val{Link with this station}. Then start \val{Aim (tone)}, which both operators can do at
+  the same time.
+\item Turn the antenna slowly, stop at the highest tone and end the tone with \kbd{ENTER} on
+  \val{Aim (tone)}. When the other unit is not heard at all, run \val{Search offsets} on one unit
+  only, and when its CFO is large, use \val{Tune to it} on the unit that the question names.
+\item Set \val{Laptop net} in SET to on when the laptops on the USB links must reach each other
+  (chapter~\ref{ch:linht-link-mode}). This also works later, with the link on.
+\item Go back to STA and hold the PTT for 1.5\,s on both units. The header goes from
+  \val{SEARCHING} through \val{CONNECTING} to \val{ACTIVE}, usually within a few seconds when the
+  antennas point at each other.
+\item Check the link at any time with a ping, side button and key 5. The side menu also has a
+  throughput test against the link peer with a live graph (key 6), and so has the PEER view.
+\end{enumerate}
+
+To stop, hold the PTT for 1.5\,s again, which switches the transmitter off and stops the laptop
+network.
+
+\section{Roles}\label{sec:ui-roles}
+
+A unit is a peer after the installation, which is the role of the link described above, and the
+row \val{Role} of SET makes it a client or a hotspot. Chapter~\ref{ch:roles} explains the roles and
+what they do on the air, and this section describes only the screens.
+
+\subsection{Choosing the role}
+
+The row \val{Role} of SET shows the role that \prog{fartd} reports. \kbd{ENTER} opens the choice of
+the three roles and then the question \val{ROLE HOTSPOT?} (or the other role) with \val{no} first,
+because the change restarts \prog{fartd}. While the link is on the row only says \val{link off
+first}, since a new role ends the link anyway.
+
+\screen{set-role}{SET, Role: the choice of the three roles.}
+
+The UI writes the role into \file{/etc/fart/role.ini} and restarts \prog{fartd} with a guard, so
+the old role comes back when \prog{fartd} does not start with the new one within 30\,s
+(section~\ref{sec:op-roles} describes the files).
+
+In the roles client and hotspot \prog{fartd} sets up the network of the laptop on USB itself
+(chapter~\ref{ch:linht-link-mode}), so the row \val{Laptop net} is grey with \val{by role} and the
+last line of STA has no \val{NET}. The link still goes on and off with the PTT held for 1.5\,s, and
+neither role needs a link peer for that.
+
+\subsection{Hotspot}
+
+A hotspot has four more rows in SET. \val{Net name} is the name of the network, which the clients see
+in the BEACON, up to 32 characters entered by multi-tap as the callsign, and the callsign when you
+set none. \val{Network} is \val{closed} after the change of role, so only a station whose key you
+confirmed on this unit can join, and \val{open} lets in any station with a callsign after the
+question \val{OPEN NETWORK?}. While the network is closed the row \val{Signed links} is grey with
+\val{closed net}, because the closed network decides what is checked. \val{Beacon} is the BEACON mode
+of \key{hotspot.beacon_mode}: \val{silent} sends a BEACON only when a client asks, \val{silent-id}
+adds an identification BEACON every 10\,min and \val{periodic} sends one all the time.
+
+\val{Uplink} connects the network with the laptop on USB: \val{USB routed} (the setting after the
+change of role), \val{USB NAT} or \val{off}. Section~\ref{sec:router-uplink} explains the difference
+between routed and NAT.
+
+\screen{set-hotspot}{SET of a hotspot: the network named after the callsign, closed, silent, and
+the uplink routed on USB.}
+
+With the link on and no client present, the header shows \val{READY} in a cyan frame and the green
+LED blinks slowly. A present client, that is one heard within the presence time of \prog{fartd},
+makes it \val{ACTIVE}, and \val{BUSY} means the same as for a peer with the link peer. The link line
+of STA shows \val{HOTSPOT} with the name of the network and \val{closed} or \val{open} in grey while the link is off, and with
+the link on the number of present clients and the uplink: \val{UP usb0} in green, \val{failed} in red,
+\val{waiting} or \val{starting} in amber, or \val{no uplink}.
+
+\screen{hotspot-active}{A hotspot with a client present and the uplink up.}
+
+HEAR of a hotspot lists its clients first: a \val{*} at the link peer, the callsign, the last number
+of the address of its lease, the SNR, the key mark and the time left of the lease. A client that is
+not present is grey. The stations that want to join come next with an amber \val{JOIN?}: the closed
+network refused them because their key is not confirmed here, and \val{Confirm key} in their PEER
+view lets them in at their next JOIN. The other stations follow in grey. The PEER view of a client
+has \val{Link with this station}, \val{Aim (tone)}, \val{Ping}, \val{Perf test} and the actions of its
+key, and \val{Deny key} also ends its lease. The link peer of a hotspot is the client chosen there,
+else the present client with the highest SNR, and the ping goes to the address of its lease.
+
+\screen{hear-hotspot}{HEAR of a hotspot: a client present, a client away, a station that wants to
+join, and the others in grey.}
+
+The network page of STA (\kbd{DOWN} twice) shows the name of the network, the address of the hotspot,
+the pool with the number of leases, the uplink with its interface, mode and state, and whether the
+network is closed.
+
+\subsection{Client}
+
+A client has one more row in SET, \val{Network}, which is the name of the network that it joins or
+\val{any} for the best network heard: a hotspot whose key is confirmed here with the hotspot mark
+first, then the one that offers what the client asks for, then the one with the highest SNR.
+\kbd{ENTER} offers \val{any} and the networks heard. The change takes effect at once without a
+restart (the control command \val{network NAME}), and \file{role.ini} keeps it for the next start. When
+the hotspot of the client is not of the new network, the client leaves it with a LEAVE frame and
+scans again.
+
+At link off an associated client first sends its LEAVE frames to the hotspot, so that the hotspot
+ends the lease at once and does not keep the client until the lease runs out. The screen shows
+\val{LINK OFF} at once, and the transmitter goes off after the last LEAVE frame, at most 3\,s later
+on a busy channel (section~\ref{sec:fartd-leave}).
+
+With the link on the client scans for a network, and the header shows \val{SEARCHING} while it scans
+or after the hotspot refused it. \val{CONNECTING} comes while it joins and while the hotspot has not
+answered the ping of the UI yet, and \val{ACTIVE} when it has. The link line of STA shows the
+network that the client wants while the link is off (\val{CLIENT any}), then \val{scan} with the
+number of networks heard, \val{joining} with the callsign of the hotspot, the refusal in red, and
+when it is associated the hotspot with its RSSI, SNR and the link quality.
+
+\screen{client-active}{A client associated with the hotspot N0HOST.}
+
+HEAR of a client lists the networks first: a \val{*} at the network that it joins, the name, the SNR,
+a green \val{U} for a network with an uplink, the key mark and the time since the last BEACON. A
+closed network whose key is not confirmed here as a hotspot key has an amber \val{!} as its mark,
+because the client would not trust its BEACON. The clients of its own network follow with a \val{C},
+then the refused stations and the others in grey.
+
+\screen{hear-client}{HEAR of a client: two networks, a client of the same network, a refused station
+and two peers.}
+
+The PEER view of a network has the line \val{net} with its name, \val{closed} or \val{open} and
+whether it has an uplink. Its actions are \val{Join this network}, which works as the row
+\val{Network} of SET, \val{Join any}, \val{Aim (tone)}, \val{Tune to it}, \val{Search offsets}, the
+actions of its key and, for the own hotspot only, \val{Ping} and \val{Perf test}. \val{Confirm key} of
+a hotspot asks \val{TRUST AS HOTSPOT?} and gives the key the hotspot mark, because a client refuses
+the BEACON of a confirmed key without that mark. The link peer of a client is always its hotspot,
+and the ping goes to the gateway that the hotspot gave it.
+
+The network page of STA shows the network, the address of the client, the gateway with the uplink
+of the hotspot, the DNS servers that the hotspot gave and the time left of the lease.
+
+\section{Side button}\label{sec:ui-side}
+
+The side button opens the side menu as soon as you press it, in the same way as the macro menu of
+radios with OpenRTX, and the menu closes when you release the button. Below the title
+\val{SIDE MENU} it has three rows laid out like the keys 1 to 9 of the keypad. Each key shows its
+digit in amber and its label, and under the label the state of its action now. While you hold the
+side button, a digit runs the action of its key and the menu stays open, so that you can press the
+same key again, for example to step through the profiles. When you release the side button, the
+screen below is as it was.
+
+The side menu belongs to the screen. STA, HEAR and SET have the menu of the table below, the
+waterfall has its own (section~\ref{sec:ui-waterfall}), and TEST and the field test have none, so
+that the side button there only serves the stop of a test.
+
+\screen{side-menu}{The side menu while the side button is held: the keys 1 to 9 with the state of
+each action.}
+
+The actions of the keys are these:
+
+\begin{tabularx}{\linewidth}{@{}P{20mm}L@{}}
+\toprule
+\hd{Key} & \hd{Action}\\
+\midrule
+1 lock & locks the keys, or ends the lock (see below)\\
+2 prof & the next profile, 1 to 13 and then 1 again, set in the same way as in SET; a profile whose
+  signal does not fit in the transmit band is skipped, and so is one that the backend cannot run\\
+3 TX & the next TX power level that \prog{fartd} allows. The levels with the PA come only while the
+  PA lock is open and the antenna question of SET was answered in this UI session, otherwise they
+  are skipped, so after the highest level without the PA comes the lowest one again\\
+4 RX att & the next gain reduction of the receiver by its two attenuators: 0, 10, 20, 30 and 40\,dB,
+  then 0 again. It holds until \prog{fartd} restarts\\
+5 ping & the ping of the link peer with 3 echo requests, or of the station of the PEER view when no
+  link peer is heard (see below)\\
+6 perf & the throughput test of the link peer for the minutes of the last test (1 at first), after
+  the question of section~\ref{sec:ui-test}\\
+7 link & the link on or off, the same as the PTT held for 1.5\,s\\
+8 mark & a mark with the next number in the session log (section~\ref{sec:ui-test}), so that you do
+  not have to write down the times of a walk\\
+9 vol & the volume of the tones, which is \val{Tone vol} of SET: MUTE, 10, 25, 50 and 100\,\%, then
+  MUTE again. From another value set in SET it goes to the next step above it\\
+\bottomrule
+\end{tabularx}
+
+Each action answers with a short note above the footer, for example \val{profile 8}, \val{TX b+9},
+\val{RX att 20 dB}, \val{MARK 3 saved} or \val{volume 25 \%}, and its key shows the new state. The
+actions 2, 3 and 4 change the radio, so they wait while \prog{fartd} restarts, like the rows of SET.
+
+Key 1 locks the keys, for example before the unit goes into a pocket. The UI then ignores every key of
+the keypad and the PTT and shows the note \val{keys locked}, and an amber padlock appears in the
+header. Only the side menu still opens, with all its keys grey except key 1, which ends the lock.
+A restart of the UI ends the lock as well.
+
+\screen{keylock}{The keys locked: the padlock left of the battery, and the note after a key press.}
+
+The power levels themselves are described in chapter~\ref{ch:txpower}.
+
+The ping of key 5 shows a large box with \val{PING} and then either \val{OK} with the echoes and the
+mean round trip time, or \val{LOST} in red. The speaker gives the same result: a short rising
+two-tone when the peer answered, and a short falling two-tone when it did not. The screen stays
+where it was, and TEST shows the details under \val{Last result}.
+
+\section{TEST}\label{sec:ui-test}
+
+TEST is a menu of five rows, which you select with \kbd{UP} and \kbd{DOWN} and open with
+\kbd{ENTER}. The rows are \val{Field test}, \val{PA test}, \val{Waterfall}
+(section~\ref{sec:ui-waterfall}), \val{Mark in the log} and, below a line, \val{Last result} with
+the last ping or throughput test and its station. Only one test runs at a
+time, and a row that would start a second one gives the note \val{test in progress} or
+\val{stop the test first}.
+
+\screen{test}{TEST after a ping from the side menu (key 5): the result below the line.}
+
+The ping and the throughput test of a station start in its PEER view (section~\ref{sec:ui-hear}).
+Those of the link peer also start from the side menu, key 5 and key 6
+(section~\ref{sec:ui-side}). A ping of the PEER view sends 5 echo requests, and its run screen shows
+the echoes, the round trip time (minimum, mean and maximum), the loss and the last round trip time.
+A throughput test asks for a confirmation, because it keeps the channel busy for the whole time.
+
+The throughput test (perf) runs the traffic generator of \prog{fartd}, saturated, to the link peer.
+Its MSDUs have the size that \field{status.max_msdu} reports, limited to 64 to 1500\,bytes, and their
+number is capped at what the raw bit rate of the profile could carry in the chosen minutes, so
+\prog{fartd} stops by itself even when the UI ends. Goodput is the payload that the peer
+acknowledged, per second. The run screen shows the elapsed and the planned time, the goodput now and
+on average in kbit/s, a graph, the MSDUs delivered and repeated, and the failures and drops.
+\kbd{ENTER} stops the test after a question, and \kbd{ESC} leaves the screen while the test goes on.
+A throughput test needs the transmitter, so it does not start while the link is off and the note
+says \val{TX is inhibited}.
+
+\screen{perf}{A throughput test running: 12\,s of 1\,min, goodput now and on average.}
+
+\val{Mark in the log} asks for a number and writes it with the number of stations heard into the
+session log, so that you can mark the places of a walk and find them in the log at home. The entry
+proposes the last number plus one, and the note \val{MARK 12 saved} confirms it. Key 8 of the side
+menu writes the next number at once, without the entry, and both count on from the same last
+number.
+
+\val{Field test} starts the two-unit field test (chapter~\ref{ch:linht-field-test}), and while a
+field test runs this row opens its run screen. \val{Last result} shows the screen of the last ping or
+throughput test again.
+
+\val{PA test} is a test of the PA of one unit, against a second unit that receives. It has two modes,
+\val{DRY RUN (cable)}, in which the PA is never switched on, and \val{PA TEST (air)}, which transmits
+with the PA. Before the start the UI asks its questions one by one, each answered with \kbd{ENTER},
+and \kbd{ESC} cancels. The run screen shows the phase, the step and the drive, whether the PA is on,
+the battery, the temperatures and the time. Any key stops the dry run, but the PA test on air stops
+only with the side button held for 1.5\,s, because a burst of the PA can produce a false key press.
+
+\section{Waterfall}\label{sec:ui-waterfall}
+
+The waterfall shows what the receiver hears around the carrier, so that you can look at the band
+before you choose a frequency for the link. Open it in TEST with \val{Waterfall}. It does not open
+while a field test or a PA test runs, because the test owns the radio, and it never transmits.
+
+\screen{waterfall}{The waterfall at the frequency of the settings: a steady carrier 8\,kHz above the
+centre and the bursts of another signal 15\,kHz below it.}
+
+\prog{fartd} computes the spectrum from the samples that the PHY gets, at the sample rate of the
+profile, and the UI draws a new row every 250\,ms. Each row shows the highest power of each frequency
+within those 250\,ms, so a short burst of another station does not get lost. The newest row is at
+the top. One pixel is one frequency bin of 244\,Hz on the profiles 1 to 6 and of 977\,Hz on the
+profiles 7 to 13, so the 160 pixels of the screen cover 39\,kHz or 156\,kHz. That is the channel of
+the profile and about a fifth of a channel on each side, where a neighbour would show. The 81 rows hold
+the last 20\,s. The lines of the screen have these meanings:
+
+\begin{tabularx}{\linewidth}{@{}P{22mm}L@{}}
+\toprule
+\hd{Line} & \hd{What it shows}\\
+\midrule
+first & the frequency that the receiver looks at, in cyan at the frequency of the settings and in
+  amber when tuned away. At the right the strongest bin of the newest row in dBFS (\val{pk -48dB}),
+  \val{CLIP} in red when a sample came near full scale, or \val{REC} with the time in red while a
+  recording runs\\
+ticks & the centre of the channel and the edges of the bandwidth of the profile, in grey\\
+rows & the waterfall\\
+strip & the eight colours from the lowest level at the left to the highest at the right\\
+\bottomrule
+\end{tabularx}
+
+The colours of the waterfall are levels only, so red here is a strong signal and not a failure. The
+UI sets their range by itself: the noise falls into the two darkest colours and the strongest
+signals on the screen into the brightest, with 3 to 7\,dB per colour, and the range moves by at most
+1\,dB per row, so the picture does not pump with every burst. A grey row marks a change of the
+attenuation, the gain or the profile, because the levels before and after it cannot be compared.
+
+\kbd{UP} and \kbd{DOWN} tune the receiver by 25\,kHz, the usual channel grid of the band, and
+\kbd{P2} and \kbd{P1} by half of the shown span, so that half of the old picture stays on the screen
+next to the new part. Only the receiver moves: the transmitter is held off, \prog{fartd} decodes
+nothing on that frequency, and the settings keep their frequency. The rows already on the screen
+stay and move sideways by the tuned offset, so the picture goes on across the retune, and the part
+that the old rows did not cover stays black. A frequency whose signal would leave the transmit band
+gets the note \val{signal outside band}, as in SET.
+
+\screen{waterfall-tuned}{Tuned 25\,kHz up: the frequency in amber, the carrier now 17\,kHz below
+the centre, and the older rows moved with it.}
+
+\kbd{ESC} leaves the waterfall. When you tuned, the UI asks whether the settings should take the new
+frequency, with \val{no} first. \val{yes} sets it in the same way as the row \val{Freq} of SET,
+\val{no} or \kbd{ESC} sends the receiver back to the frequency of the settings. The waterfall stays
+open as long as you like, also when the backlight goes off: the UI keeps collecting the rows in the
+dark, and when a key lights the display again, the waterfall shows the last 20\,s that it measured
+meanwhile (that first key only turns the backlight on). Only when the UI stops asking, because it
+died or was stopped, \prog{fartd} sends the receiver back by itself 10\,s after the last request,
+so the station never stays deaf on its own channel. After the waterfall \prog{fartd} measures the TX carrier calibration again before the next
+burst, as after any change of the frequency.
+
+While the link is on, the waterfall opens on the link frequency and only looks: the tuning keys give
+the note \val{link on, no tuning}, and the bursts of this unit are not shown, because the receiver is
+muted while it transmits. In a tuned waterfall the PTT does nothing but the note
+\val{leave the waterfall first}.
+
+The side menu of the waterfall has its own keys: 1 lock, 2 prof, 4 RX att, 5 rec, 8 mark and 9 vol.
+The profile sets the width of the waterfall and the RX attenuation shifts its levels, and both stay
+after the waterfall as they do elsewhere. Key 5 starts and stops a recording of the received samples
+(I/Q) as a pair of SigMF files with the frequency, the profile, the attenuation and the time, for
+the analysis of an unknown signal at home. The key shows the recording time that is left, and while
+it records, the time recorded. The recordings share a budget of 200\,MB, \prog{fartd} never deletes
+one, and leaving the waterfall stops the recording. The files are described in
+chapter~\ref{ch:linht-files}.
+
+\section{SET}\label{sec:ui-set}
+
+SET holds every setting of the station in one list. \kbd{UP} and \kbd{DOWN} select a row,
+\kbd{ENTER} opens its editor, \kbd{ENTER} in the editor saves and \kbd{ESC} cancels. A row that
+changes \prog{fartd} shows \val{wait} while \prog{fartd} restarts, and such rows do not open during
+the field test or the PA test.
+
+\screen{set}{The first eight rows of SET on a peer.}
+
+The rows and what they change are these:
+
+\begin{tabularx}{\linewidth}{@{}P{22mm}L@{}}
+\toprule
+\hd{Row} & \hd{What it sets}\\
+\midrule
+\val{Callsign} & the callsign of the station, restart of \prog{fartd}\\
+\val{Address} & the node address, at once\\
+\val{Role} & \val{PEER}, \val{CLIENT} or \val{HOTSPOT}, restart of \prog{fartd}
+  (section~\ref{sec:ui-roles})\\
+\val{Net name} & hotspot: the name of its network, restart of \prog{fartd}\\
+\val{Network} & hotspot: \val{closed} or \val{open}, restart of \prog{fartd}\\
+\val{Beacon} & hotspot: \val{silent}, \val{silent-id} or \val{periodic}, restart of \prog{fartd}\\
+\val{Uplink} & hotspot: \val{off}, \val{USB routed} or \val{USB NAT}, restart of \prog{fartd}\\
+\val{Network} & client: the network it joins, \val{any} or a name, at once\\
+\val{Freq} & the carrier in kHz, at once\\
+\val{Corr Hz} & the frequency correction of this unit, $-$50\,000 to +50\,000\,Hz in steps of
+  50\,Hz, at once\\
+\val{Profile} & the PHY profile, at once or with a restart of \prog{fartd}. While the rate selection
+  runs the row reads \val{7 auto 7-13}: the profile of the station and the profiles that the
+  selection chooses from\\
+\val{Backend} & the radio backend, \val{linht-hwd} or \val{linht-m33}, restart of \prog{fartd}\\
+\val{TX power} & the TX power level, at once\\
+\val{PA lock} & whether the PA may be used, \val{locked} or \val{open}\\
+\val{Link} & the link on or off, the same as the PTT held\\
+\val{Tone vol} & the volume of every sound of the UI and of the field test, 0 to 100\,\% in steps of 10, 0 is silence\\
+\val{Tone by} & whether the aiming tone follows the RSSI or the SNR\\
+\val{Aim HELLO} & the HELLO interval while aiming, 200 to 5000\,ms in steps of 100\,ms. A shorter
+  interval makes the tone follow the antenna faster but keeps the channel busier\\
+\val{Backlight off} & the time without a key after which the backlight goes off: never, 1, 5, 10,
+  30 or 60\,min\\
+\val{Laptop net} & whether the link also starts the link mode, grey \val{by role} for a client
+  and a hotspot\\
+\val{Charger} & \val{quiet} (charging disabled during the link) or \val{charge}\\
+\val{Search offs} & the frequency offsets that \val{Search offsets} of the PEER view steps through,
+  in kHz (or their count and the largest one when the list is long). The row only shows them,
+  \kbd{ENTER} gives the note \val{change in ui.conf (Hz)}, and you change them in Hz with an
+  editor in \file{ui.conf} (section~\ref{sec:ui-files})\\
+\val{Signed links} & the mode of signed links, restart of \prog{fartd}, grey \val{closed net}
+  for a closed hotspot\\
+\val{Station key} & the fingerprint of this unit, and a new key\\
+\bottomrule
+\end{tabularx}
+
+\subsection{Callsign}
+
+The callsign is entered by multi-tap, as on the keypad of a phone. Key 2 gives A, B, C and 2, key 9
+gives W, X, Y, Z and 9, key 1 gives 1 and the hyphen, and key 0 gives 0. A second press of the same
+key within 1\,s steps to the next character of that key, \kbd{UP} and \kbd{DOWN} step the last
+character through the whole alphabet and the digits, \kbd{P1} deletes and \kbd{P2} starts the next
+character. The bottom line says \val{not a callsign yet} until the text is a valid amateur radio
+callsign, optionally with an SSID such as \val{-7}. \kbd{ENTER} writes only the line \key{station.callsign}
+of \file{fartd.ini} and restarts \prog{fartd} with the guard described in
+section~\ref{sec:ui-restart}.
+
+\screen{set-callsign}{The callsign entry.}
+
+\subsection{Address}
+
+The value of the row is the node address in four hexadecimal digits and its kind: \val{auto} for the
+address that \prog{fartd} takes from the callsign and moves by itself when another station has it,
+\val{fix} for an address set by hand, which never moves. \kbd{ENTER} opens a choice of four:
+\val{keep it}, \val{auto: of the callsign}, \val{new random} and \val{by hand (number)}. Below the
+choice you see the node address and the IPv4 address of \file{radio0}. With the automatic IPv4
+plan (\key{net.ipv4} set to \val{auto}) the last two numbers of that IPv4 address are the two bytes of
+the node address, and the laptop of the link mode has the same two numbers after 10.74.
+
+\screen{set-address}{SET, Address: the choice, and the address that the station has now.}
+
+The change takes effect at once without a restart, and the line \key{station.address} of
+\file{fartd.ini} gets \val{auto} or the number. A new random address stays automatic, and
+\prog{fartd} keeps it in its address file. An address by hand is entered as a decimal number from 1
+to 65534, which the entry also shows in hexadecimal, and the UI refuses the address of a station
+that it hears.
+
+\subsection{Frequency and correction}
+
+The frequency is entered in kHz. The UI accepts it only when the whole signal of the current profile
+lies inside the transmit band, which is 430 to 440\,MHz unless the UI was started with another
+\opt{--band}, and the note \val{signal outside band} refuses anything else. \kbd{ENTER} tunes the
+radio at once with the control command \cmd{freq} and stores the value in \file{radio.ini}. The
+correction works the same way, with \kbd{\#} for its sign. Both units of a link need the same
+frequency, and the frequency must lie in a segment of your band plan that allows the bandwidth of
+the profile.
+
+\screen{set-freq}{The frequency entry. The range above the number is the transmit band.}
+
+\subsection{Profile}
+
+The profile is entered as a number, and the editor shows the class of the number typed:
+\val{1-6\ \ 25 kHz} or \val{7-13\ \ 110 kHz}. \kbd{ENTER} first asks \prog{fartd} to change the
+profile at run time with \cmd{profile}, and the radio is then back within a fraction of a second. A
+\prog{fartd} without that command is restarted with the new \file{radio.ini} instead, under the
+guard of section~\ref{sec:ui-restart}. Both units of a link need the same profile. The name of a
+class is the nominal channel width that its profiles fit into. Profiles 1 to 6 are in the class
+25\,kHz (about 22\,kHz occupied) and decode at a lower SNR, and profiles 7 to 13 are in the class
+110\,kHz (about 110\,kHz occupied) and faster. In each class a higher number is faster and needs a
+better link.
+On the backend \val{linht-m33} the editor shows \val{1-6\ \ 25 kHz only} and refuses a 110\,kHz
+profile with \val{not on this backend}, and the side menu skips those profiles.
+
+\subsection{Backend}
+
+The LinHT has two radio backends. \val{linht-hwd} brings the samples of the SX1255 to \prog{fartd}
+through ALSA and runs every profile, and \val{linht-m33} runs the receiver front end on the
+Cortex-M33 of the i.MX\,93, which takes the stream at 125\,kS/s only and so carries the profiles 1
+to 6. The row opens the choice of the two, and \kbd{ENTER} on the other one writes \val{backend}
+into \file{radio.ini} and restarts \prog{fartd} under the guard of section~\ref{sec:ui-restart}.
+\prog{fartd} counts as back when it reports the new backend. A 110\,kHz profile becomes the highest
+25\,kHz profile on \val{linht-m33}, so P8 becomes P6, and the choice says so before \kbd{ENTER}. On a
+unit without the shared memory region of the M33 or without its firmware the choice shows
+\val{linht-m33: n/a} with the reason below. STA shows the backend after the name of the profile,
+\val{hwd} or \val{m33}, and \cmd{status} of \prog{fartctl} shows it in \field{status.backend}. The field
+test runs on the same backend (chapter~\ref{ch:linht-field-test}).
+
+\subsection{TX power}
+
+The row opens the list of the TX power levels of \prog{fartd} with their names and powers, and the
+current level is marked with \val{>}. A level that cannot be used is grey with a short reason:
+\val{locked} when the PA lock is closed, \val{drive} when it is above the drive limit of the PA, and
+\val{no cal} when it is not calibrated. A level with the PA is amber and marked \val{PA}. The levels
+and the drive limit are described in chapter~\ref{ch:txpower}.
+
+The first level with the PA that you choose in a UI session asks whether the antenna is attached to
+the connector. \kbd{ENTER} answers yes and sets the level, \kbd{ESC} keeps the old level. The answer
+is kept only until the UI ends, and it also allows the side menu to step through the PA levels.
+\prog{fartd} keeps the chosen level in \file{/etc/fart/txpower-level} and starts on it again after a
+restart, as long as its configuration allows that level at the start.
+
+\subsection{PA lock}
+
+The PA lock is one row for two permissions: \val{pa_allow} of \file{field-test.conf}, which the field
+test reads, and \key{txpower.pa_allow} in \file{radio.ini}, which \prog{fartd} reads. SET always
+changes both together, so that you have one lock. The row shows \val{open} only when both allow the
+PA, and \val{locked} otherwise.
+
+Locking never asks, because it makes the radio safer: \kbd{ENTER} on \val{open} sets both to
+\val{no} at once. Opening the lock takes a deliberate act: \kbd{ENTER} on \val{locked} opens the screen
+\val{UNLOCK THE PA}, where you hold \kbd{ENTER} for 2\,s, and the UI then asks whether the antenna is
+attached to the connector. \kbd{ENTER} answers yes and sets both permissions to \val{yes}, and this
+answer also counts for the PA levels of the session. \kbd{ESC} on either screen leaves the lock
+closed. \prog{fartd} reads its permission only at its start, so it restarts under the guard when the
+value changes.
+
+\screen{pa-unlock}{Opening the PA lock, step 2: the antenna question.}
+
+An open lock alone does not make a PA level usable, as chapter~\ref{ch:txpower} explains. While the
+lock is open, the mark at the top right of STA is a red \val{PA}.
+
+\screen{status-pa-open}{STA with the PA lock open.}
+
+\subsection{Link}
+
+The row \val{Link} switches the link like the PTT held for 1.5\,s, for example when the PTT does not
+work. \kbd{ENTER} asks \val{LINK ON?} or \val{LINK OFF?}, the first answer is \val{no}, and you select
+\val{yes} with \kbd{DOWN} and confirm with \kbd{ENTER}. A stray \kbd{ENTER} on SET therefore does
+nothing. While a field test or a PA test runs, the row gives the note \val{test in progress}.
+
+\subsection{Backlight}
+
+\val{Backlight off} switches the backlights of the display and of the keypad off together, which
+saves the battery on a unit that waits on a mast or in a pocket, and the UI goes on working in the
+dark. The first press of any key, the side button or the PTT only turns the backlight on again, so
+a key pressed in the dark cannot change a setting, switch the link or stop a test.
+
+\subsection{Laptop net and Charger}
+
+\val{Laptop net} chooses whether the link of the UI also starts the link mode for the laptops, with
+the answers \val{off} and \val{on: fart-link}. The order does not matter: switched on while the link
+is on, it starts the link mode at once, and switched off, it stops a link mode that the UI started.
+A link mode started from the command line keeps running. Chapter~\ref{ch:linht-link-mode} describes
+the link mode.
+
+\val{Charger} chooses between \val{quiet (HIZ)} and \val{charge}. With \val{quiet} charging is
+disabled while the link is on, so the unit runs from its battery even with USB power
+(section~\ref{sec:op-charger}), and with \val{charge} charging stays enabled during the link. A
+change applies at once, even to a link mode that runs. Both rows are stored in \file{link.conf} as
+\val{ui_link} and \val{charge}.
+
+\subsection{Signed links and station key}
+
+The row \val{Signed links} chooses how \prog{fartd} treats the keys of other stations, that is the
+mode \key{auth.mode} of \file{fartd.ini}: \val{off: check nobody}, \val{open: mark known keys} or
+\val{known only: refuse rest}. Chapter~\ref{ch:keys} explains the signatures and the three modes.
+\kbd{ENTER} writes only the line \key{auth.mode} of \file{fartd.ini} and restarts \prog{fartd} under
+the guard, which puts the old file back when \prog{fartd} does not start with the new mode. The same
+mode again changes nothing.
+
+\screen{set-auth}{SET, Signed links.}
+
+The row \val{Station key} shows the first two groups of the fingerprint of this unit, or \val{none}
+without a key. \kbd{ENTER} shows the whole fingerprint in large characters, whether \prog{fartd}
+signs, and the mode. The fingerprint has 16 characters in four groups, and the other operator
+compares it with what his unit shows before he confirms the key of this unit
+(section~\ref{sec:station-key}).
+
+\screen{station-key}{SET, Station key: the fingerprint of this unit in large characters.}
+
+\kbd{ENTER} on that screen asks for a new key. Yes moves the old key to \file{station.key.old},
+makes a new pair with \prog{fart-keygen} and the callsign, and restarts \prog{fartd}. Every other
+station then has to confirm the new key. The UI restores the previous key if \prog{fart-keygen}
+fails or \prog{fartd} does not restart with a new fingerprint. The secret key never leaves the unit.
+
+\section{Warnings and questions}\label{sec:ui-warnings}
+
+\subsection{Busy channel}\label{sec:ui-busy}
+
+\FART{} never transmits while it detects a foreign signal on the channel, and it has no time after
+which it would send anyway. Section~\ref{sec:fartd-busy} gives the rule and its thresholds.
+
+With the link off and the receiver awake, STA shows \val{channel busy 45 \%} (or
+\val{carrier +22 dB}) in amber on its link line. On the LinHT this happens only with
+\key{radio.rx_sleep} = no, or for the few seconds before the receiver sleeps, because a sleeping
+receiver has no busy state (section~\ref{sec:ui-rxsleep}).
+
+When you switch the link on (the PTT, the row \val{Link} of SET or key 7 of the side menu) on a busy
+channel, the UI plays the falling two-tone and asks before the transmitter goes on. The question shows
+the frequency and the profile, how busy the channel is, and the strongest signal and the noise floor
+in dBFS. Below them it says what this means for the link: \FART{} waits while it hears the other
+signal, so a retune is better. \val{cancel} (the first answer) and \kbd{ESC} leave the link off, \val{waterfall} opens the
+waterfall to find a quiet frequency, and \val{link on anyway} switches the link on. The link then
+works only in the gaps of the other signal. On a channel that is busy all the time it does not send
+at all. On a clear channel the PTT switches the link on without a question.
+
+\screen{link-busy-ask}{The question at link on: a foreign signal held the channel 45\,\% of the
+last 10\,s.}
+
+While the link is on, the link quality word becomes \val{QRM} in amber at the first busy state, and it
+stays until you switch the link off, so that you see it also when the other signal comes and goes.
+Each change of the state goes to the session log.
+
+\screen{link-qrm}{The link switched on anyway: \val{QRM} in place of the link quality.}
+
+\subsection{Over-temperature}
+
+\prog{fartd} inhibits the transmitter while the CPU is hotter than its limit (\key{safety.max_cpu_temp_c}
+of \file{fartd.ini}). The CPU line of STA then shows the temperature in red, and while the link or the
+aiming wants the transmitter, an amber \val{!} follows the link state in the header. The UI changes
+nothing in that case, and the transmitter comes back when \prog{fartd} allows it again. Let the unit
+cool down, out of the sun, and use a lower power level.
+
+\screen{overtemp}{The CPU above 85\,\textdegree C.}
+
+\subsection{Address conflict}
+
+Two stations on the same channel must not have the same node address. An automatic address moves by
+itself, and the UI then shows the large box \val{NEW ADDRESS} with the new and the old address once.
+The laptop of this unit has a new address on \FART{} from then on (chapter~\ref{ch:linht-link-mode}).
+An address set by hand never moves, so when another station uses it too, the row \val{Address} of
+SET shows \val{CONFLICT} in red, the first line of the counters on STA shows \val{CONFLICT} as well,
+and a red box \val{ADDRESS CONFLICT} with the callsign of the other station appears every 30\,s.
+Open SET, \val{Address}, where the choice then starts on \val{new random}, and confirm it.
+
+\screen{address-conflict}{The red box of an address conflict, with the callsign of the other
+station.}
+
+\subsection{Restart of fartd}\label{sec:ui-restart}
+
+The callsign, a profile on a \prog{fartd} without the run time change, the PA lock, the mode of signed
+links, a new station key, the role and the settings of a hotspot need a restart of \prog{fartd}. The
+UI keeps the old file, restarts \prog{fartd} (for the role and its settings with
+\prog{fart-mode role-apply}) and waits up to 30\,s for it to come back with the new setting, while the
+radio rows of SET show \val{wait}. When \prog{fartd} is back, a note says \val{fartd is back} with the profile. When
+it does not come back in time, the UI puts the old file back, restarts \prog{fartd} again and shows a
+red box with the word \val{FAILED}, the word \val{RESTORING} and the last error line of \prog{fartd}
+for 6\,s, and then \val{RESTORED}. When even the old settings do not start, the box says
+\val{FARTD DOWN}, and \val{NO FARTD} stays in the header. Read the journal of \prog{fartd} in that
+case (section~\ref{sec:op-logs}).
+
+\section{Tones}\label{sec:ui-tones}
+
+The UI plays the following tones through the speaker, at the volume of \val{Tone vol}:
+
+\begin{tabularx}{\linewidth}{@{}P{45mm}L@{}}
+\toprule
+\hd{Tone} & \hd{When}\\
+\midrule
+three rising notes & link on (PTT or SET)\\
+three falling notes & link off (PTT or SET)\\
+short rising two-tone & ping of the side menu, the peer answered\\
+short falling two-tone & ping of the side menu without an answer, and the question at link on
+  when the channel is busy\\
+continuous tone & aiming, the pitch from the RSSI or the SNR\\
+\bottomrule
+\end{tabularx}
+
+The volume scales the samples, so 50\,\% is 6\,dB quieter than 100\,\%, and at 0\,\% nothing reaches
+the speaker. The field test plays its own sounds at the same volume
+(chapter~\ref{ch:linht-field-test}).
+

@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-uplink in the manual and its man page (gen-reference.py). */
+TOOL("fart-uplink", 8, "IPv4 NAT of a FART hotspot or client")
+SYNOPSIS("fart-uplink start | stop | show")
+P("@prog{fart-uplink} sets the IPv4 NAT of a station in @prog{nft}, for the uplink of a hotspot"
+    " with @key{uplink.ipv4} 'nat' and for the wired network of a client with @key{lan.ipv4} "
+    "'nat'. @prog{fartd} runs it as @key{net.netfilter_cmd} and gives it the settings in its "
+    "environment, and @see{sec:router} describes the rules and the order of the steps. A table of"
+    " its own holds the rules of a station, and the script drops nothing.")
+TABLE("Command, variable", "Meaning", "30mm")
+ROW("'start'",
+    "replace the table 'inet fart_NAME' with the NAT of the environment in one transaction; "
+    "without 'FART_IPV4=nat' only remove it")
+ROW("'stop'",
+    "remove the table, and a missing table is no error")
+ROW("'show'",
+    "print the table")
+ROW("'FART_NAME'",
+    "@key{station.name}; each character other than a letter, a digit or '_' becomes '_' in the "
+    "name of the table. 'stop' and 'show' need only this one")
+ROW("'FART_ROLE'",
+    "'hotspot' or 'client', for the comment line")
+ROW("'FART_IN_IF'",
+    "the inner interface: the radio of a hotspot, the wired network of a client")
+ROW("'FART_OUT_IF'",
+    "the outer interface, to which the NAT translates: the uplink of a hotspot, the radio of a "
+    "client")
+ROW("'FART_IPV4'",
+    "'nat', 'routed' or 'off'")
+ROW("'FART_NET4'",
+    "the inner network A.B.C.D/LEN whose datagrams get the address of 'FART_OUT_IF'; empty for "
+    "every IPv4 datagram through it")
+P("The exit status is 0 when it is done, 1 when @prog{nft} failed, 2 for a bad call or "
+    "environment and 3 when the host has no @prog{nft} or no nf_tables in its kernel.")

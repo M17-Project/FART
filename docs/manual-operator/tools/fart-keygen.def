@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-keygen in the manual and its man page (gen-reference.py). */
+TOOL("fart-keygen", 1, "make and show the Ed25519 key of a FART station")
+SYNOPSIS("fart-keygen -c CALLSIGN -o KEYFILE [--seed HEX]")
+SYNOPSIS("fart-keygen -p KEYFILE [-c CALLSIGN]")
+SYNOPSIS("fart-keygen --bench N [--len BYTES]")
+P("@prog{fart-keygen} makes the Ed25519 key pair of a station and shows the public line of an "
+    "existing key. @prog{fartd} and the installer make the station key by themselves when it is "
+    "missing, so you need this program for a key of another station or another file, and to print"
+    " the public line and the fingerprint that the operators compare over another channel.")
+TABLE("Option", "Meaning", "34mm")
+ROW("@opt{-c}, @opt{--callsign} 'CALL'",
+    "callsign of the station that owns the key, 1 to 16 characters of A to Z, 0 to 9, '-', '/' "
+    "and '.', stored in upper case")
+ROW("@opt{-o}, @opt{--out} 'KEYFILE'",
+    "make a new key pair: @file{KEYFILE} gets the secret key (32 bytes, mode 0600), "
+    "@file{KEYFILE.pub} the public line. An existing file is not replaced")
+ROW("@opt{-p}, @opt{--pub} 'KEYFILE'",
+    "print the public line of an existing secret key")
+ROW("@opt{--seed} 'HEX'",
+    "use this seed of 32 bytes (64 hex digits) in place of random bytes. For tests only, because "
+    "the seed is the key")
+ROW("@opt{--bench} 'N'",
+    "time N signatures and N checks and print the time of one of each")
+ROW("@opt{--len} 'BYTES'",
+    "message length for @opt{--bench}, default 104 bytes (the signed bytes of a BEACON)")
+ROW("@opt{-h}, @opt{--help}",
+    "print the usage text")
+P("The public line 'CALLSIGN PUBKEY' goes to standard output, and the names of the files and "
+    "the fingerprint go to standard error. With @opt{-p} and without @opt{-c} the line starts "
+    "with the word 'CALLSIGN', because the secret key file holds no callsign. The exit status is "
+    "0 on success, 1 when a file cannot be read or written or the system has no random bytes, and"
+    " 2 for a usage error.")

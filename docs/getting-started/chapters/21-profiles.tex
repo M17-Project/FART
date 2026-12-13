@@ -1,0 +1,84 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against src/phy/fe/profiles.c (names, sample rates, symbol rates, 99 % bandwidths, framing,
+% LDPC as the default code of every profile), src/daemon/station.c (fd_rate_config, txphy_make: a
+% group is the profiles of one framing and one sample rate, profile 1 has no rate table),
+% src/mac/rate.c (rate_pick and the limit by the reverse link), src/daemon/config_keys.def ([phy]
+% profile, harq, [mac] rate). The goodput and the Es/N0 of each profile are in README.md only.
+\section{Profiles}\label{gs:profiles}
+
+A PHY profile is one combination of modulation, error-correcting code and symbol rate. It decides
+how many bits per second a link carries and how weak a signal it still decodes. \FART{} has 13
+profiles in two bandwidth classes, named by the channel that they need. The profiles 1 to 6 of the
+class \val{25k} send 20.8\,kBd (thousand symbols per second) and occupy 21.5 to 22.3\,kHz, so they
+fit a 25\,kHz channel. The profiles 7 to 13 of the class \val{110k} send 100\,kBd and occupy about
+110\,kHz. Within each class the number rises with the bit rate, and
+the name of a profile says the same in short: \val{qam16-25k-r34} is 16-QAM in the 25\,kHz class with a code of
+rate 3/4.
+
+\begin{tabularx}{\linewidth}{@{}rP{15mm}P{25mm}LP{15mm}P{18mm}@{}}
+\toprule
+\hd{No.} & \hd{Class} & \hd{Name} & \hd{Modulation} & \hd{Code rate} & \hd{Raw bit rate}\\
+\midrule
+1 & 25\,kHz & \val{gmsk-25k-r34} & GMSK & 3/4 & 20.8\,kbit/s\\
+2 & 25\,kHz & \val{qpsk-25k-r34} & QPSK & 3/4 & 41.7\,kbit/s\\
+3 & 25\,kHz & \val{qam16-25k-r12} & 16-QAM & 1/2 & 83.3\,kbit/s\\
+4 & 25\,kHz & \val{qam16-25k-r34} & 16-QAM & 3/4 & 83.3\,kbit/s\\
+5 & 25\,kHz & \val{qam64-25k-r34} & 64-QAM & 3/4 & 125\,kbit/s\\
+6 & 25\,kHz & \val{qam256-25k-r34} & 256-QAM & 3/4 & 167\,kbit/s\\
+7 & 110\,kHz & \val{qpsk-110k-r12} & QPSK & 1/2 & 200\,kbit/s\\
+8 & 110\,kHz & \val{qpsk-110k-r34} & QPSK & 3/4 & 200\,kbit/s\\
+9 & 110\,kHz & \val{qam16-110k-r12} & 16-QAM & 1/2 & 400\,kbit/s\\
+10 & 110\,kHz & \val{qam16-110k-r34} & 16-QAM & 3/4 & 400\,kbit/s\\
+11 & 110\,kHz & \val{qam64-110k-r34} & 64-QAM & 3/4 & 600\,kbit/s\\
+12 & 110\,kHz & \val{qam64-110k-r56} & 64-QAM & 5/6 & 600\,kbit/s\\
+13 & 110\,kHz & \val{qam256-110k-r34} & 256-QAM & 3/4 & 800\,kbit/s\\
+\bottomrule
+\end{tabularx}
+\capt{The profiles. The raw bit rate is the rate on the air before the error-correcting code, and
+the code rate is the share of it that carries data. Every profile uses the LDPC code of 5G NR~\cite{ts38212} by
+default.}
+\medskip
+
+The payload that a link really delivers is lower than the raw bit rate, because the code, the
+headers, the acknowledgements and the waiting for the channel take their share, and the faster
+profiles need a stronger signal in exchange. The README of the repository lists the payload
+rate of every profile, measured or simulated, and the SNR that it needs, and \mchap{ch:link-budget} explains how
+that SNR turns into a range. GMSK (Gaussian minimum-shift keying~\cite{murota1981}) of profile 1
+also has a constant envelope, so the PA can run it at full power without distortion, while the QPSK
+and QAM profiles need some headroom.
+
+\subsection{Groups of profiles}
+
+A receiver decodes the profiles of its own group, which are the profiles with the same kind of burst
+and the same sample rate. There are three groups: profile 1 alone, the linear profiles 2 to 6 of
+the 25\,kHz class, and the profiles 7 to 13 of the 110\,kHz class. Two stations therefore hear each other when their profiles are
+in the same group, and a station on profile 1 does not hear a station on profile 4. Frames with
+many receivers, such as the HELLO, go on the base profile of the station, which is the profile set
+by \key{phy.profile}. With rate selection the base profile should be the slowest profile of the
+group, because it needs the weakest signal. The data frames to one neighbour go on the profile that the
+sender chooses for it.
+\details{ini:phy}
+
+\subsection{Rate selection}
+
+Inside the groups 2 to 6 and 7 to 13 the sender can choose the profile of each data frame by itself,
+which is the rate selection of \key{mac.rate}. With \val{fixed}, the default, every frame goes on
+\key{phy.profile}. With \val{snr-v} every acknowledgement of a neighbour reports the SNR at which that neighbour
+received the frame. The sender then picks the profile that gives the most payload per second at
+this SNR, with an allowance for a signal that moves from one frame to the next. A
+neighbour close by then gets 64-QAM and one at the edge gets QPSK, and when a frame is lost the
+sender goes down until the link works again. The acknowledgement comes back on the profile of the
+data frame, so the sender also stays on a profile on which it still decodes the answer of its
+neighbour, and on an uneven link the weaker direction sets the profile. Profile 1 has no rate selection, because it is the only
+profile of its group. In the web UI the choice \val{adaptive} with the bandwidth 25\,kHz or
+110\,kHz sets this up for you. \details{ini:mac}
+
+\subsection{HARQ}
+
+A frame that arrives too weak to decode is not lost completely. With HARQ (hybrid automatic repeat
+request), which is on by default as \key{phy.harq}, the receiver keeps the samples of a burst that
+failed and adds them to the retransmission of the same burst. This is called chase combining~\cite{chase1985}: the
+noise of the two copies is independent while the signal is the same, so the sum has a better SNR
+than either copy and often decodes when neither copy would have. The receiver announces that it
+combines, so that its neighbours send the lost frames again in the same form. Stations with
+and without HARQ work together, and it costs only memory for the kept bursts.

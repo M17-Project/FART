@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of field-analyse.py in the manual and its man page (gen-reference.py). */
+TOOL("field-analyse.py", 1, "merge and show the field logger sessions of LinHT units")
+SYNOPSIS("field-analyse.py SESSION_DIR [SESSION_DIR...] [-o OUT_DIR] [--fixed CALL=LAT,LON]")
+SYNOPSIS("                 [--max-skew S] [--profile N --tx-dbm DBM] [--att-db DB]")
+P("@prog{field-analyse.py} merges the field logger sessions of two or more units and shows the "
+    "link against the distance. It corrects the clock of each session by the GNSS time, computes "
+    "the distance between the units from their GNSS positions, and writes @file{link.csv}, "
+    "@file{events.csv}, @file{summary.md} and SVG plots of SNR, RSSI, loss, goodput and EVM "
+    "against distance into the output directory. It needs the Python standard library only, so it"
+    " runs on the unit as well as on a PC.")
+TABLE("Option", "Meaning, default", "34mm")
+ROW("'SESSION_DIR'",
+    "one session directory of @file{/var/lib/fart-field}, copied from a unit")
+ROW("@opt{-o}, @opt{--out} 'DIR'",
+    "output directory, @file{field-out}")
+ROW("@opt{--fixed} 'CALL=LAT,LON'",
+    "position of a unit without a GNSS fix, may be repeated")
+ROW("@opt{--max-skew} 'S'",
+    "largest time difference for a position match, 10 s")
+ROW("@opt{--profile} 'N'",
+    "PHY profile for the prediction of @prog{link_budget.py}")
+ROW("@opt{--tx-dbm} 'DBM'",
+    "TX power at the antenna port for the prediction, dBm")
+ROW("@opt{--att-db} 'DB'",
+    "RX attenuator setting during the test, 0 dB")
+P("The prediction is drawn only when both @opt{--profile} and @opt{--tx-dbm} are given. The "
+    "exit status is 0.")
+P("@file{link.csv} has one row per 5 s and direction with the distance, RSSI, SNR, EVM, CFO, "
+    "loss, goodput, round trip time, retries and battery voltage. @file{summary.md} has the "
+    "medians per distance bin and a table of the sessions with their clock offset and the number "
+    "of cut lines. The plots are @file{snr.svg} (with the curves of the link budget models), "
+    "@file{rssi.svg}, @file{loss.svg}, @file{goodput.svg}, @file{evm.svg} and "
+    "@file{snr_time.svg}, which shows the SNR over time. The units have no network time in the "
+    "field, so the offset of each session is the median of GNSS UTC minus the system time over "
+    "its samples. The analysis compares the SNR with the link budget, because the RSSI is "
+    "reported in dBFS, varies with the receiver gain and is not calibrated to dBm.")

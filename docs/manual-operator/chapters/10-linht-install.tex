@@ -1,0 +1,373 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes platform/linht/package (header.sh, install.sh, build.sh, conf-merge.py), the units of platform/linht/systemd and the Makefile target package.
+\chapter{Install on a LinHT}\label{ch:linht-install}
+
+You install \FART{} on a LinHT Rev C from one file, the installer
+\file{fart-linht-revC-VERSION-aarch64.run}. It sets up the station daemon \prog{fartd}, the field
+UI on the display and the keypad, the field logger, the charger and GNSS daemons, and a service that
+sets the system clock from the battery-backed real-time clock (RTC). These services start at boot.
+The same file upgrades an existing installation and keeps its settings. This chapter describes what you need, how to get the file onto
+the unit and run it, what it changes and how to go back.
+
+The installer is for the LinHT Rev C with its stock image only. It refuses a Rev B, because the
+Rev B runs a different image, and it refuses any other board.
+
+
+\section{What you need}
+
+Before you start, prepare the following:
+
+\begin{itemize}
+\item Use a LinHT Rev C with the stock image. Switch a new unit on once and wait until the
+  first-boot set-up of the image has rebooted it by itself, because the installer refuses to run
+  before that.
+\item Have a USB-C cable and a PC with \prog{ssh} and \prog{scp}. The unit is a USB network device,
+  so the PC reaches it over the cable without any other network.
+\item Have root access to the unit over \prog{ssh}.
+\item Have your callsign ready. \FART{} sends it in every HELLO frame, and you need an amateur radio
+  licence to transmit with it.
+\item Connect an antenna or a 50\,ohm dummy load to the antenna connector before the unit
+  transmits.
+\end{itemize}
+
+The installer checks the image itself before it changes anything, as described in
+section~\ref{sec:install-checks}, so a missing library or a wrong board stops it with a message
+and leaves the unit as it was.
+
+\section{Getting the installer}
+
+A release of \FART{} is published on the page Releases of the \FART{} repository on GitHub. Each
+release has the installer, this manual and the file \file{SHA256SUMS} with the checksums of its
+files:
+
+\begin{code}
+fart-linht-revC-v2026.12.13-1a2b3c4-aarch64.run
+fart-operator-manual-v2026.12.13.pdf
+SHA256SUMS
+\end{code}
+
+A release is tagged by its date, such as \val{v2026.12.13}, and a second release of the same day
+gets \val{v2026.12.13-1}. The version of an installer is the tag followed by the short hash of the
+commit. The notes of the release say what changed since the previous one. To check the download on
+Linux, run \prog{sha256sum --ignore-missing -c SHA256SUMS} in the folder with the files.
+
+Between releases the CI of the repository builds the installer on every push to the main branch,
+and you can download it from the run of the workflow \val{ci} on GitHub (Actions). Its version is
+the date of the commit in the form YYYYMMDD and the short hash of the commit. You can also build
+the file yourself, as \file{platform/linht/docs/README.md} of the source tree describes.
+
+The file is a shell script with a compressed archive after its last line. It carries a SHA-256
+checksum of the archive and checks it before it unpacks anything, so a damaged download stops with
+\val{the installer checksum does not match, download the installer again}.
+
+\section{Copying it to the unit}
+
+When you connect the unit to the PC with USB, the unit has the address 10.17.x.17 on the USB
+link and the PC gets 10.17.x.1 from the unit by DHCP, where x differs between units. The address
+of the unit is therefore the address of the PC on that interface with 17 as the last number.
+
+\begin{enumerate}
+\item Connect the unit with the USB-C cable and wait until the PC has an address 10.17.x.1 on the
+  new interface (\prog{ip addr} on Linux).
+\item Copy the file to the unit, with the x of your unit:
+\begin{code}
+scp fart-linht-revC-*-aarch64.run root@10.17.x.17:/tmp/
+\end{code}
+\item Log in to the unit:
+\begin{code}
+ssh root@10.17.x.17
+\end{code}
+\end{enumerate}
+
+\section{Running it}
+
+On a first installation the installer asks for one value, the callsign. There is no station
+number to choose, because the node address of the unit comes from the callsign
+(\key{station.address} \val{auto}) and the address of the radio interface \prog{radio0} from the
+node address (\key{net.ipv4} \val{auto}), as section~\ref{sec:link-addresses} explains.
+
+\begin{enumerate}
+\item On the unit, run the installer as root:
+\begin{code}
+sh /tmp/fart-linht-revC-*-aarch64.run
+\end{code}
+\item Answer the question \val{Your callsign (sent in every HELLO):}. The installer turns the
+  letters into capitals and accepts three to eight letters and digits, optionally with a suffix
+  such as \val{-2} and a portable part such as \val{/P}, so a second unit of the same operator can
+  be \val{N0CALL-2}.
+\item Read the summary at the end. It shows the version, the version that was installed before,
+  the callsign, the node address and the address of \prog{radio0}, the carrier, the state of the
+  PA lock, the mode of the signed links with the fingerprint of the station key, the time settings
+  of the GNSS daemon and the state of the services.
+\item Answer the question \val{Reboot now, to check that everything starts at boot? [y/N]} with
+  \val{y} after a first installation. The reboot shows that everything starts at boot, and on an
+  image without its own watchdog setting it makes the SoC watchdog of the installer active, which
+  takes effect only at a boot.
+\end{enumerate}
+
+To install without any question, for example from a script, give the callsign on the command line:
+
+\begin{code}
+sh /tmp/fart-linht-revC-*-aarch64.run --yes --callsign N1CALL
+\end{code}
+
+With \opt{--yes} the installer asks nothing and does not reboot, and a first installation then
+needs \opt{--callsign}. The same happens when the installer runs without a terminal.
+
+To see first what the installer would do, run it with \opt{--dry-run}. It then prints every step
+and every change of the configuration as a diff, and it changes nothing on the unit.
+
+\begin{note}
+The installer starts \FART{} at the end, so the field UI takes over the display at once. The
+transmitter stays off until you switch the link on, as chapter~\ref{ch:linht-first-start} shows,
+and the external PA stays locked after a first installation.
+\end{note}
+
+\section{Options}
+
+The installer takes the options in the following table. \opt{--callsign}, \opt{--address} and
+\opt{--ipv4} work on an upgrade too, where they change only their own keys of
+\file{/etc/fart/fartd.ini}.
+
+\begin{tabularx}{\linewidth}{P{40mm}L}
+\toprule
+\hd{Option} & \hd{Effect}\\
+\midrule
+\opt{--callsign} CALL & your callsign, asked on a first installation when it is not given\\
+\opt{--address} auto & node address from the callsign, \prog{radio0} 10.73.H.L/16 (the default
+  of a first installation)\\
+\opt{--address} N & a fixed station number from 1 to 254: node address N, \prog{radio0}
+  10.73.0.N/24. A node address up to \val{0xFFFE} is accepted too, and above 254 \prog{radio0}
+  keeps its address unless you give \opt{--ipv4}\\
+\opt{--ipv4} A.B.C.D/N & this IPv4 address for \prog{radio0}, or \val{auto} for the address from
+  the node address\\
+\opt{--yes}, \opt{-y} & ask nothing, and a first installation then needs \opt{--callsign}\\
+\opt{--dry-run}, \opt{-n} & show what would change, change nothing\\
+\opt{--no-start} & do not start \FART{} now, it starts at the next boot\\
+\opt{--reboot} & reboot at the end without asking\\
+\opt{--no-reboot} & neither reboot nor ask\\
+\opt{--force} & install also while a field test or a PA test runs, which is then stopped\\
+\opt{--rollback} [STAMP] & put back the files of the last backup, or of the backup STAMP\\
+\opt{--list-backups} & list the backups with the version each one holds\\
+\opt{--uninstall} & remove \FART{} and start the stock GUI again\\
+\opt{--uninstall} \opt{--purge} & also remove \file{/etc/fart}, \file{/etc/linht} and
+  \file{/var/lib/fart}\\
+\opt{--extract-only} [DIR] & unpack the package into DIR (default \file{fart-linht-revC-VERSION}) and install nothing\\
+\opt{--version} & print the version of the package\\
+\opt{--help} & print the list of options\\
+\bottomrule
+\end{tabularx}
+
+\opt{--extract-only} and \opt{--version} must be the first option. All units of one network must
+use the same addressing scheme, either the automatic node addresses or fixed station numbers,
+because the two schemes put \prog{radio0} into different subnets (10.73.0.0/16 and
+10.73.0.0/24).
+
+The installer writes its log to \file{/var/log/fart-install.log}. \file{/var/log} does not survive
+a reboot on the image, so each run also copies its log to \file{/opt/fart/log/install-STAMP.log}.
+
+\section{What it checks first}\label{sec:install-checks}
+
+The installer stops with a message before it changes anything when one of these checks fails:
+
+\begin{itemize}
+\item the CPU is aarch64, the device tree names a LinHT with an i.MX93, and it has the audio clock
+  of the Rev C,
+\item the user is root,
+\item \prog{python3} is on the image,
+\item the first-boot set-up of the stock image has run,
+\item no field test and no PA test runs (unless \opt{--force} is given),
+\item every program of the package finds its libraries and symbols on the image (\prog{ldd -r}).
+\end{itemize}
+
+\section{What it installs}
+
+The installer puts the files of the package at these places:
+
+\begin{tabularx}{\linewidth}{P{42mm}L}
+\toprule
+\hd{Path} & \hd{What}\\
+\midrule
+\file{/opt/fart/bin} & \prog{fartd}, \prog{fartctl}, the RF path helper \prog{fart-linht-ctl},
+  the field UI \prog{fart-field-ui}, \prog{fart-mode}, \prog{fart-keygen}, the field test, the
+  field logger, the link mode, the test and bench tools (chapter~\ref{ch:tools}) and the man page
+  reader \prog{man}\\
+\file{/opt/fart/share} & assets of the field UI, the man pages, a copy of the installer, and in
+  \file{doc} the licences of FART and of the parts of other authors, which \file{THIRD-PARTY}
+  lists with their sources\\
+\file{/opt/fart/VERSION}, \file{/opt/fart/COMMIT} & the installed version\\
+\file{/etc/fart} & \file{fartd.ini}, \file{field-test.conf}, \file{link.conf},
+  \file{pa-test.conf} and the station key \file{station.key} with its public line
+  \file{station.key.pub}\\
+\file{/var/lib/fart} & the replay state of the signed frames (\key{auth.state_file})\\
+\file{/usr/local/bin} & \prog{linht-chargerd} and \prog{linht-gnssd}, unless the image has
+  them (see below)\\
+\file{/usr/bin/fart*}, \file{/usr/bin/man} & a link to each program \prog{fart*} of
+  \file{/opt/fart/bin} and to \prog{man}\\
+\file{/etc/linht} & \file{chargerd.conf} and \file{gnssd.conf}\\
+\file{/etc/systemd/system} & the units of \FART{}, \prog{linht-chargerd.service},
+  \prog{linht-gnssd.service} and \prog{rtc1-hctosys.service}, each unless the image has it. For
+  the \prog{rtc1-hctosys.service} of the image only the drop-in
+  \file{rtc1-hctosys.service.d/50-fart-mark.conf}\\
+\file{/etc/systemd/system.conf.d/10-watchdog.conf} & the SoC watchdog, 30\,s, unless the image
+  sets it (image v0.2.0: \file{10-linht-watchdog.conf})\\
+\file{/etc/dbus-1/system.d} & the D-Bus policies of the two daemons\\
+\file{/etc/systemd/network/20-usb0.network.d/60-fart-usb.conf} & the routes to the \FART{}
+  network in the DHCP lease of the PC on USB, without IPv6\\
+\bottomrule
+\end{tabularx}
+
+Nothing else in \file{/usr} changes, and no package of the image is removed. The USB link keeps
+its addresses, and the PC gets the new route with its next DHCP lease, for example after a USB
+reconnect. Each file is described in chapter~\ref{ch:linht-files}.
+The programs live in \file{/opt/fart/bin}, which is not in the PATH of the image
+(\file{/usr/bin:/bin:/usr/sbin:/sbin}, also for a command over ssh). The installer therefore puts a
+link to each of them and to \prog{man} into \file{/usr/bin}, so that a command over ssh finds
+them:
+
+\begin{code}
+ssh root@unit fartctl status
+\end{code}
+
+A file of the image with the same name stays as it is, an upgrade or a rollback removes the link of
+a program that is gone, and the uninstallation removes all of them. \prog{fartctl} without
+\opt{-s} talks to the socket of the service, \file{/run/fart/fartd.ctl}.
+
+The installer brings \prog{linht-chargerd} and \prog{linht-gnssd}, because the stock image of the
+Rev C does not have them. When an image ships one of them itself, the installer keeps the version
+of the image and says \val{linht-chargerd: the image has it, its version is used}. \FART{} needs
+both daemons running, so the installer enables and starts a daemon that the image ships disabled
+(image v0.2.0 ships \prog{linht-gnssd} disabled), and the uninstallation puts the state back.
+
+The installer also changes these services of the image:
+
+\begin{itemize}
+\item \prog{linht-gui-test}, the stock GUI, is disabled and stopped, because it drives the SX1255,
+  the RF switch, the keypad and the display that \FART{} needs.
+\item \prog{rtc1-hctosys}, \prog{linht-chargerd}, \prog{linht-gnssd} and \prog{fart-field.target}
+  are enabled. The target starts \prog{fartd}, the field logger and the field UI.
+\item \prog{linht-zmq-proxy} stays enabled, and \prog{fartd.service} stops it before \prog{fartd}
+  starts and starts it again after \prog{fartd} stops, because both open the PCM devices of the
+  SX1255.
+\item \prog{linht-volume-ctrl}, the service of the volume knob, is disabled when the ADC of the
+  knob is missing, because without it the service exits and restarts every 5\,s. This is the case
+  on the stock image of the Rev C, where the ADC driver fails at boot with \val{ADC calibration
+  failed}. The field UI sets the speaker level itself, from the volume of its SET screen.
+\item \prog{ntpd} is disabled when its only server is the local clock \val{127.127.1.0}. The stock
+  image of the Rev C has no \prog{ntpd}.
+\end{itemize}
+
+When \file{/etc/fart/station.key} is missing, the installer makes it with \prog{fart-keygen} and
+the callsign, and it never replaces an existing key. A first installation has the external PA
+locked (\key{txpower.pa_allow} \val{no} in \file{fartd.ini} and \val{pa_allow = no} in
+\file{field-test.conf}), and an upgrade leaves the lock as it was.
+
+\section{Upgrade}
+
+A newer file is run in the same way as the first one:
+
+\begin{code}
+sh /tmp/fart-linht-revC-NEWVERSION-aarch64.run
+\end{code}
+
+The installer stops \FART{}, makes a backup, installs the new files and starts \FART{} again. Wait
+for a field test or a PA test to finish before you upgrade, because the installer refuses to run
+while either test is running (\opt{--force} stops the test and upgrades anyway). Running the same
+file again changes nothing except that it makes a new backup.
+
+The installer merges the configuration instead of replacing it, as follows:
+
+\begin{itemize}
+\item Your values stay. These are the callsign, the address, the frequency and its correction, the
+  mode of the signed links, \file{radio.ini} (the SET screen of the field UI), \file{ui.conf},
+  \file{link.conf} and the user keys of \file{field-test.conf}.
+\item The key files stay as they are: \file{station.key}, \file{station.key.pub} (whose callsign
+  follows \opt{--callsign}), \file{station.key.old} and \file{known_keys}.
+\item A key that is new in a template is added at the end of its section.
+\item A section that is new in a template is added whole.
+\item The TX power levels follow the package: \key{txpower.levels} of \file{fartd.ini} and the
+  \val{level_*} lines of \file{field-test.conf}. The old line stays above the new one as a
+  comment.
+\item A PHY profile that the new version does not have is commented out wherever it appears,
+  because \prog{fartd} would not start with it. This is its section \val{[profile N]} in
+  \file{fartd.ini}, and a key that names it, such as \key{phy.profile} in \file{fartd.ini} and
+  \file{radio.ini} or a schedule of \file{field-test.conf}. For a key present in the template, the
+  installer uses the template value. It comments out a key without a template value, such as the
+  profile in \file{radio.ini}, so that the setting in \file{fartd.ini} applies. The installer adds
+  a comment that names the removed profile and the version that removed it, and its summary lists
+  these changes under \val{profiles}.
+\item A key that the new \prog{fartd} does not know is commented out of \file{fartd.ini},
+  \file{radio.ini} and the other \val{.ini} files of \file{/etc/fart}, because \prog{fartd}
+  refuses to start with an unknown key. The installer takes the keys from the tables of the new
+  \prog{fartd}, which the package carries as \file{installer/fartd.keys}, so a key removed in any
+  version is handled without a list of removed keys. The comment above the old line names the
+  version, and the summary lists these changes under \val{keys}.
+\end{itemize}
+
+To check the files after you edit them by hand, run \prog{fartd} \opt{--check-config}
+\opt{-c} \file{/etc/fart/fartd.ini}: it prints the first error and exits with status 0 when
+\prog{fartd} accepts the files.
+
+Each run except a first installation writes a backup to \file{/var/backups/fart/STAMP/}, where
+STAMP is the UTC time of the run. A backup holds the programs, \file{/opt/fart/share},
+\file{/etc/fart}, \file{/etc/linht}, the units, the D-Bus policies, the drop-in of the USB network
+and the enable state of the units. The installer keeps the last five and ends its output with the
+command of the rollback to the state before the run, with the stamp of the new backup. A backup
+holds the secret key of the station, so its directory is readable by root only.
+
+The backup does not hold \file{/var/lib/fart} or the folders of a build from the source tree, and
+the installer never changes those folders.
+
+\section{Rollback}
+
+A rollback puts the files of a backup back and restores the enable state of the units that the
+backup recorded.
+
+\begin{enumerate}
+\item List the backups:
+\begin{code}
+sh /tmp/fart-linht-revC-*-aarch64.run --list-backups
+\end{code}
+\item Go back to the newest backup, or to the one you name:
+\begin{code}
+sh /tmp/fart-linht-revC-*-aarch64.run --rollback
+sh /tmp/fart-linht-revC-*-aarch64.run --rollback 20270101T120000Z
+\end{code}
+\end{enumerate}
+
+You can use any installer file for the rollback, because the rollback takes the files from the
+backup and not from the archive of the installer. Before it changes anything, the rollback checks that
+the backup is there and whole, which means its archive reads to the end and holds the programs. When
+the check fails, it stops with the list of the backups and the unit stays as it was. A rollback first
+makes a backup of the state it replaces, so you can go forward again with a second rollback, and the
+backup it rolls back to is not removed even when it is the oldest of the five. It keeps the key files and \file{known_keys} as they are on the unit,
+because a backup may hold an older key or fewer confirmed keys of the other stations.
+
+A program, unit or D-Bus policy of the installed package that the backup does not hold is removed,
+so the unit has exactly the files of the older version. The drop-in of the USB network follows the
+backup too, and a backup of a version that had no drop-in removes it. When the station key is
+missing after the rollback, the installer makes it again with the callsign.
+
+\section{Uninstall}
+
+The uninstallation stops and disables the units of \FART{} and the two daemons that the installer
+brought, which puts the charger back into its stock state. A unit that the image ships itself, such
+as \prog{rtc1-hctosys.service} of image v0.2.0, stays enabled. It removes the programs, the units, the D-Bus policies, the
+watchdog setting and the drop-in of the USB network, and it enables and starts the stock GUI again
+when it was enabled before the first installation. It makes a backup first. The service of the
+volume knob and \prog{ntpd} are enabled and started again in the same way when the first
+installation found them enabled, and a daemon of the image that the first installation found
+disabled is disabled and stopped again, because the installer recorded the state of these units
+before it changed them.
+
+\begin{code}
+sh /tmp/fart-linht-revC-*-aarch64.run --uninstall
+\end{code}
+
+The configuration in \file{/etc/fart} and \file{/etc/linht} stays for a later installation, so a
+new installation finds your callsign and your station key again. With \opt{--purge} the installer
+also removes \file{/etc/fart}, \file{/etc/linht} and \file{/var/lib/fart}, except the configuration
+of a daemon of the image. The backup of that run
+still holds the station key, in \file{/var/backups/fart}. A reboot after the uninstallation is
+recommended.
+

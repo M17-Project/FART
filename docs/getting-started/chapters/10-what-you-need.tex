@@ -1,0 +1,36 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against platform/rpi-sx1255 (README.md, package/install.sh, configs/fartd.ini,
+% package/sources.conf) and the chapter "Raspberry Pi with the SX1255 HAT" of the manual.
+\section{What you need}\label{gs:need}
+
+The easiest way to a \FART{} station is a Raspberry Pi with the SX1255 HAT of the M17 Project. The
+HAT (a board that sits on the 40-pin header of the Pi) carries the Semtech SX1255, a transceiver for
+the 70\,cm band that delivers the received signal as I/Q samples (the in-phase and quadrature
+components of the signal) and transmits the samples that it gets. Everything else, the modulation,
+the error correction and the channel access, is done in software on the Pi. The design files of the
+HAT are published in the repository \file{SX1255_HAT-hw} of the M17 Project on GitHub
+(\val{github.com/M17-Project/SX1255_HAT-hw}), so you can have the board made and build it yourself.
+
+For one station you need the following:
+
+\begin{itemize}
+\item A Raspberry Pi 3, 4 or Zero 2 W. We tested \FART{} on a Raspberry Pi 3 Model B. The first
+  Raspberry Pi Zero and Zero W cannot run a 64-bit system, so they are not supported.
+\item The SX1255 HAT in revision A or B, and revision B for a new build. Its ID EEPROM (a small
+  memory that the Pi reads at boot) tells the Pi which device tree overlay to load, so the Pi finds
+  the HAT by itself. For a HAT without a written EEPROM the installer adds the overlay to
+  \file{config.txt} itself.
+\item A micro SD card with a fresh Raspberry Pi OS Lite (64-bit) based on Debian 13 (trixie), with a
+  network connection and \prog{ssh} switched on. The Raspberry Pi Imager sets both before it writes
+  the card.
+\item A power supply of at least 2.5\,A for the Pi 3 (3\,A for the Pi 4) with a short cable. A Pi on
+  a weak supply reports undervoltage, and a dip of the voltage while the HAT transmits disturbs the
+  samples.
+\item An antenna for 70\,cm or a 50\,ohm dummy load on the TX connector of the HAT, and an antenna on
+  the RX connector. The HAT has separate connectors for receiving and transmitting.
+\item An amateur radio licence and your callsign. Without them you may only receive.
+\end{itemize}
+
+For a first link you need a second station, which in most cases is a second Pi with a HAT, bought or
+built at home in the same way. A LinHT handheld (chapter~\ref{gs:linht}) has the same SX1255 and the
+same timing on the air, so a Pi and a LinHT also work together on one channel. \detailsch{ch:rpi}

@@ -1,0 +1,28 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% The callsigns of the team appear only here (credits) and on the title page.
+\section{Where to read on}\label{gs:read-on}
+
+The operator's manual of the same version is the full reference. Its chapter on the Raspberry Pi
+describes the installer and the HAT in detail, the chapter on the roles the forwarding and the
+firewall of a hotspot, and its reference part every command of \prog{fartctl} with each field of
+its answers and every key of \file{fartd.ini}. On a station the same reference is in the man pages:
+
+\begin{code}
+man fartctl
+man fartd.ini
+\end{code}
+
+The source code, the issues and the releases are at \val{github.com/M17-Project/FART}, and
+\file{CONTRIBUTING.md} in the repository says what a good issue holds and what you can expect from
+us. A regulatory question about \FART{} in your
+country is welcome as an issue too, with a link to the rules that apply.
+
+\subsection{Credits}
+
+\FART{} is the work of three people. Vlastimil OK5VAS designed and implemented most of \FART{} and
+wrote the documents. He measured the profiles over a cable between two LinHT handhelds in November
+2026, and he designed the LinHT hardware and revision B of the SX1255 HAT. Andreas OE3ANC held a link
+over 162\,km with OK5VAS on 22 November 2026. Wojciech SP5WWP measured the output power of the PA of a LinHT Rev C at 435\,MHz with a
+spectrum analyser, and the PA levels of the LinHT come from his measurement. All three build on
+their earlier work on M17, on the LinHT handheld and on the SX1255 HAT, and \FART{} is a project of
+the M17 Foundation.

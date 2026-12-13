@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-mode in the manual and its man page (gen-reference.py). */
+TOOL("fart-mode", 8, "switch a LinHT between FART and its stock GUI")
+SYNOPSIS("fart-mode on | off | enable | disable | status")
+SYNOPSIS("fart-mode install [--callsign CALL] [--address ADDR] [--ipv4 A.B.C.D/N]")
+SYNOPSIS("                  [--freq-corr-hz HZ] [--build DIR]")
+SYNOPSIS("fart-mode merge-levels INI TEMPLATE")
+SYNOPSIS("fart-mode radio-owner start [base] | stop")
+SYNOPSIS("fart-mode role-apply")
+P("@prog{fart-mode} switches a LinHT between the FART test mode (@prog{fart-field.target}: "
+    "fartd, field logger and field UI) and the stock GUI of the image. It changes nothing outside"
+    " @file{/opt/fart}, @file{/etc/fart}, @file{/etc/systemd/system}, the drop-in of the USB "
+    "network and the enable state of @prog{linht-gui-test.service} and @prog{fart-field.target}, "
+    "and every command may be run again without harm. All commands except 'status' and "
+    "'merge-levels' need root.")
+TABLE("Command", "Effect", "30mm")
+ROW("'on'",
+    "stop the stock GUI and start @prog{fart-field.target}. It refuses to start while the "
+    "callsign is 'N0CALL'")
+ROW("'off'",
+    "stop @prog{fart-field.target} and start the stock GUI again when it ran before 'on' or is "
+    "enabled at boot")
+ROW("'enable'",
+    "the test mode at boot, and now")
+ROW("'disable'",
+    "the stock mode at boot, without a change of what runs now")
+ROW("'status'",
+    "what runs")
+ROW("'install'",
+    "install from a source tree with a build in @file{build/} (or @opt{--build} 'DIR'): the "
+    "programs to @file{/opt/fart/bin}, the units, and the configuration files that are not there "
+    "yet. It never replaces @file{/etc/fart/fartd.ini}, and its options then change only the keys"
+    " you name (@opt{--callsign}, @opt{--address}, @opt{--ipv4}, @opt{--freq-corr-hz}). The "
+    "installer of @see{ch:linht-install} replaces this way of installing on a Rev C")
+ROW("'merge-levels'",
+    "put the TX power levels of TEMPLATE into INI, the old line stays as a comment and INI before"
+    " the change as @file{INI.bak-levels-TIME}")
+ROW("'radio-owner'",
+    "used by @prog{fartd.service}: 'start' stops @prog{linht-zmq-proxy} and gives SAI1 to the "
+    "radio backend of @file{fartd.ini} and of the @file{radio.ini} that it includes, also for the"
+    " field test, 'stop' stops the M33 when it runs @file{fart-m33.elf}, gives SAI1 back to ALSA "
+    "and starts the proxy again when it is enabled at boot")
+ROW("'role-apply'",
+    "used by the field UI after it wrote @file{/etc/fart/role.ini}: the drop-in of the USB "
+    "network for the role (@prog{fart-link} 'usb-setup'), 'networkctl reload' and a restart of "
+    "@prog{fartd.service} that does not wait for it (@see{sec:op-roles})")
+P("An error ends with exit status 1 and a message that starts with 'fart-mode:', and an unknown"
+    " command prints the usage text with exit status 2.")

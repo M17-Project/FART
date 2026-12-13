@@ -1,0 +1,32 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% \nibblesquare[<options>]{<figure>}: a square sticker of Mr. Nibble, the figure centred in the upper part
+% and the name "Mr. Nibble" below it in the font of the FART logo (Source Sans 3 Black), on a white
+% square with rounded corners and the thin teal line of \nibblebadge inside the cut line.
+% Read it inside \makeatletter after docs/style/packet/sticker.tex and sticker-badge.tex, whose CutContour
+% colour space, boxes and switches it uses.
+% Options: print (2 mm bleed and the cut line in CutContour), size (of the square, default 50 mm),
+% radius (of the corners, default 4 mm), rim (the width of the teal line 1.6 mm inside the cut line,
+% default 0.8 pt), name size (font size of the name, default 19 pt).
+% The figure (a PDF of packet.py, drawn at its size) stands on a line 14 mm above the bottom edge and is
+% centred on its bounding box; it is scaled down only if it is larger than 42 by 31 mm.
+\pgfkeys{/nbsq/.is family,/nbsq,print/.is if=nbst@print,size/.store in=\nbsq@s,size=50mm,
+  radius/.store in=\nbsq@R,radius=4mm,rim/.store in=\nbsq@rim,rim=0.8pt,name size/.store in=\nbsq@fs,name size=19}
+\newcommand\nbsq@path[2]{% inset, style
+  \path[#2] (#1,#1) [rounded corners=\nbsq@R-#1] rectangle (\nbsq@s-#1,\nbsq@s-#1);}
+\NewDocumentCommand\nibblesquare{O{}m}{\begingroup\nbst@printfalse\pgfqkeys{/nbsq}{#1}%
+  \sbox\nbst@fig{\includegraphics[width=42mm,height=31mm,keepaspectratio]{#2}}%
+  \ifdim\wd\nbst@fig>42mm\else\ifdim\ht\nbst@fig>31mm\else\sbox\nbst@fig{\includegraphics{#2}}\fi\fi
+  \ifdim\wd\nbst@fig>42mm\sbox\nbst@fig{\includegraphics[width=42mm,height=31mm,keepaspectratio]{#2}}\fi
+  \begin{tikzpicture}[x=1pt,y=1pt,line join=round]
+    \ifnbst@print\nbsq@path{-2mm}{use as bounding box,fill=white}%
+    \else\nbsq@path{0pt}{use as bounding box}\nbsq@path{0pt}{fill=white}\fi
+    \ifdim\nbsq@rim>0pt \nbsq@path{1.6mm}{draw=fmtrace,line width=\nbsq@rim}\fi
+    \ifnbst@print
+      \begin{scope}\pgfsys@invoke{/CutContour CS 1 SC}\nbsq@path{0pt}{draw,line width=0.25pt}\end{scope}%
+    \else
+      \nbsq@path{0.2pt}{draw=fmrule,line width=0.4pt}%
+    \fi
+    \node[inner sep=0pt,anchor=south] at (0.5*\nbsq@s,14mm) {\usebox\nbst@fig};
+    \node[inner sep=0pt,anchor=base] at (0.5*\nbsq@s,6.6mm)
+      {\fontsize{\nbsq@fs}{\nbsq@fs}\fm@wm@font@k\color{fmink}Mr. Nibble};
+  \end{tikzpicture}\endgroup}

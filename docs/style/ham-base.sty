@@ -1,0 +1,284 @@
+% ham-base.sty: the common base of every FART document.
+% Fonts (in fonts/ next to this file), the "radio dial" palette of the FART manual, the FART wordmark and
+% logo, a LinHT logo, lists, tables, boxes and the document data (date, version, status) used by the
+% title band and the footer. Loaded by ham-report.sty and by the other document classes of the style. A
+% document normally does not load it itself.
+%
+% Options: serif   body text in Libertinus Serif (reports), default is Source Sans 3 everywhere
+%          czech   Czech as the main language (English stays available)
+%          nomath  do not load unicode-math (plain text documents)
+%
+% Document data (preamble, all optional):
+%   \docdate{2026-11-22}    the day we made it, ISO. The Makefile reads it for the PDF name, so write
+%                           it literally (no macros). Printed as "22 November 2026" (\thedocdate)
+%   \docversion{1}          printed in the footer as "version 1"
+%   \docstatus{draft}  optional short status line in the band and the footer
+%   \dockicker{LinHT hardware note}  the small line above the title (series, kind of note)
+%   \doctitle{..} \docsubtitle{..} \docauthor{Ann N0CALL, Bob N1CALL}  title band
+%   \doclogo{fart|linht|none}        logo in the title band (default fart)
+%   \docheadside{..}                 optional: content at the right end of the title band, top aligned
+%                                    beside the text (the layer map of ham-explained.sty). Empty by default
+%   \doctopic{..} \dockind{..}       only read by the Makefile (PDF name), ignored here
+% Logos: \FARTlogo[stacked,inverse,mono], \FART (inline mark), \LinHTlogo[inverse,mono], \LinHT.
+% Boxes: \notebox[width]{..} (amber), \tracebox (teal), \alertbox (red), \navybox (navy),
+%        \tile{colour}{value}{text} (key number tile). Small parts: \hd{..} (table head), \capt{..}
+%        (caption text), \sub{..} (run-in heading), \est (marker for estimated values).
+% Column types: L (ragged X), R, C, P{width}.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ham-base}[2026/11/22 reports base style]
+
+\RequirePackage{iftex}
+\RequireLuaTeX
+\newif\ifham@serif
+\newif\ifham@math\ham@mathtrue
+\newif\ifham@czech
+\DeclareOption{serif}{\ham@seriftrue}
+\DeclareOption{czech}{\ham@czechtrue}
+\DeclareOption{nomath}{\ham@mathfalse}
+\ProcessOptions\relax
+\newif\ifham@beamer
+\@ifclassloaded{beamer}{\ham@beamertrue}{}
+
+% ------------------------------------------------------------------ font directory
+% The fonts sit next to this file in fonts/. The path is found through kpathsea, so it works from any
+% document directory as long as TEXINPUTS contains this folder (the build scripts set it).
+\directlua{
+  local f = kpse.find_file("ham-base.sty", "tex")
+  local d = f and f:gsub("[^/]*$", "") or "./"
+  tex.sprint("\string\\providecommand\string\\fmfontdir{" .. d .. "fonts/}")
+}
+
+% ------------------------------------------------------------------ fonts
+\ifham@czech
+  \RequirePackage[english]{babel}
+  \babelprovide[import,main]{czech}
+\else
+  \RequirePackage[english]{babel}
+\fi
+\RequirePackage{fontspec}
+\ifham@math
+  \RequirePackage{amsmath}
+  \RequirePackage{unicode-math}
+\fi
+\ifham@serif
+  \setmainfont{LibertinusSerif}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Regular,BoldFont=*-Semibold,
+    ItalicFont=*-Italic,BoldItalicFont=*-SemiboldItalic,Numbers=Lining]
+\else
+  \setmainfont{SourceSans3}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Regular,BoldFont=*-Semibold,
+    ItalicFont=*-It,BoldItalicFont=*-SemiboldIt,Numbers=Lining]
+\fi
+\setsansfont{SourceSans3}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Regular,BoldFont=*-Semibold,
+  ItalicFont=*-It,BoldItalicFont=*-SemiboldIt,
+  FontFace={l}{n}{*-Light},FontFace={l}{it}{*-LightIt},FontFace={b}{n}{*-Bold},FontFace={sb}{n}{*-Semibold},
+  FontFace={k}{n}{*-Black},Numbers=Lining]
+\setmonofont{SourceCodePro}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Regular,BoldFont=*-Semibold,
+  ItalicFont=*-It,Scale=MatchLowercase]
+\ifham@math\setmathfont{LibertinusMath-Regular.otf}[Path=\fmfontdir]\fi
+\newfontfamily\fmsanslight{SourceSans3}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Light,BoldFont=*-Semibold,
+  ItalicFont=*-LightIt]
+\newfontfamily\fmsansblack{SourceSans3}[Path=\fmfontdir,Extension=.otf,UprightFont=*-Black,BoldFont=*-Black]
+
+% Long identifiers and paths in \texttt may break after / _ . - | : (as in the FART manual).
+\directlua{
+  local GLYPH, PENALTY, HLIST = node.id("glyph"), node.id("penalty"), node.id("hlist")
+  local brk = { [47]=true, [95]=true, [46]=true, [45]=true, [124]=true, [58]=true }
+  local ismono = {}
+  local function mono(f)
+    local m = ismono[f]
+    if m == nil then
+      local fd = font.getfont(f)
+      local n = fd and ((fd.name or "") .. " " .. (fd.fullname or "") .. " " .. (fd.filename or "")) or ""
+      m = string.find(n, "SourceCode", 1, true) and true or false
+      ismono[f] = m
+    end
+    return m
+  end
+  local function walk(head)
+    local n = head
+    while n do
+      local nx = n.next
+      if n.id == GLYPH and brk[n.char] and nx and nx.id == GLYPH and mono(n.font) and mono(nx.font) then
+        local p = node.new(PENALTY); p.penalty = 40
+        head = node.insert_after(head, n, p)
+      elseif n.head and n.id == HLIST then
+        n.head = walk(n.head)
+      end
+      n = nx
+    end
+    return head
+  end
+  luatexbase.add_to_callback("pre_linebreak_filter", function(head) return walk(head) end, "ham.ttbreak")
+}
+\ifham@beamer\else\RequirePackage[protrusion=true,expansion=true]{microtype}\fi
+\frenchspacing
+\emergencystretch=2em
+
+% ------------------------------------------------------------------ colours and packages
+\input{ham-palette.tex}
+\RequirePackage{graphicx,booktabs,array,tabularx,multirow,calc,etoolbox,xparse,csquotes,catchfile}
+\RequirePackage{tikz}
+\usetikzlibrary{calc,positioning,arrows.meta,decorations.pathreplacing,decorations.pathmorphing,patterns,fit,
+  shapes.geometric}
+\ifham@beamer\else
+  \RequirePackage{enumitem}
+  \RequirePackage[hidelinks]{hyperref}
+\fi
+\hypersetup{pdfcreator={LuaLaTeX}}
+
+% ------------------------------------------------------------------ FART wordmark and logo
+\input{ham-wordmark.tex}
+
+% ------------------------------------------------------------------ LinHT logo
+% \LinHTlogo[inverse,mono]: "LinHT" in Source Sans 3 Black with the two amber waves of the FART logo
+% after it, centred on the end of the right arm of the T like the waves of the FART logo on its
+% insulator (radii 0.22 and 0.40 em, stroke 0.1 em, +-38 degrees, as \FARTlogo). The box starts at the L stem and has the cap height, so it aligns like \FARTlogo.
+% \LinHT is the name in running text (plain Semibold, no waves).
+\newif\ifham@lh@inverse\newif\ifham@lh@mono
+\pgfkeys{/ham/lh/.is family,/ham/lh,inverse/.is if=ham@lh@inverse,mono/.is if=ham@lh@mono,
+  stacked/.code={}}
+\NewDocumentCommand\LinHTlogo{O{}}{\leavevmode{\pgfqkeys{/ham/lh}{#1}%
+  \ifham@lh@inverse\color{white}\fi
+  \def\ham@lh@wave{fmdial}\ifham@lh@mono\def\ham@lh@wave{.}\fi
+  \hbox{\fmsansblack\kern-0.07em LinHT%
+    \begin{tikzpicture}[baseline=0pt,x=1em,y=1em]
+      \useasboundingbox (0,0) rectangle (0.355,0.650);
+      \begin{scope}[draw=\ham@lh@wave,line width=0.1em,line cap=butt]
+        \foreach \r in {0.22,0.40}
+          \draw ([shift={(-38:\r)}]-0.096,0.578) arc[start angle=-38,end angle=38,radius=\r];
+      \end{scope}
+    \end{tikzpicture}}}}
+\DeclareRobustCommand\LinHT{{\fontseries{sb}\selectfont LinHT}}
+\pdfstringdefDisableCommands{\def\LinHTlogo{LinHT}\def\LinHT{LinHT}}
+
+% ------------------------------------------------------------------ document data
+\def\ham@date{}\def\ham@version{1}\def\ham@status{}\def\ham@kicker{}\def\ham@title{}\def\ham@subtitle{}
+\def\ham@author{}\def\ham@logo{fart}\def\ham@topic{}\def\ham@kind{}
+\newcommand\docdate[1]{\def\ham@date{#1}}
+\newcommand\docversion[1]{\def\ham@version{#1}}
+\newcommand\docstatus[1]{\def\ham@status{#1}}
+\newcommand\dockicker[1]{\def\ham@kicker{#1}}
+\newcommand\doctitle[1]{\def\ham@title{#1}}
+\newcommand\docsubtitle[1]{\def\ham@subtitle{#1}}
+\newcommand\docauthor[1]{\def\ham@author{#1}}
+\newcommand\doclogo[1]{\def\ham@logo{#1}}
+\newcommand\doctopic[1]{\def\ham@topic{#1}}
+\newcommand\dockind[1]{\def\ham@kind{#1}}
+\def\ham@headside{}
+\newcommand\docheadside[1]{\def\ham@headside{#1}}
+% \thedocdate: the ISO date in words, English or Czech (by the babel language)
+\directlua{dofile(kpse.find_file("ham.lua", "lua") or kpse.find_file("ham.lua", "tex"))}
+\newcommand\thedocdate{\ifx\ham@date\@empty\else
+  \directlua{ham.date("\luaescapestring{\ham@date}", "\luaescapestring{\languagename}")}\fi}
+\newcommand\thedocversion{\ham@version}
+\newcommand\thedocstatus{\ham@status}
+\newcommand\thedockicker{\ham@kicker}
+\newcommand\thedoctitle{\ham@title}
+\newcommand\thedocsubtitle{\ham@subtitle}
+\newcommand\thedocauthor{\ham@author}
+\newcommand\ham@versionword{\ifdefstring{\languagename}{czech}{verze}{version}}
+% "22 November 2026 · version 1", the right part of every footer
+\newcommand\thedocstamp{\thedocdate\ifx\ham@version\@empty\else\ \textperiodcentered\ \ham@versionword~\ham@version\fi}
+% the logo chosen by \doclogo, in the current colour; #1 = options of the logo macro (inverse, ...)
+\newcommand\thedoclogo[1][]{\ifdefstring{\ham@logo}{fart}{\FARTlogo[#1]}{%
+  \ifdefstring{\ham@logo}{linht}{\LinHTlogo[#1]}{}}}
+\newcommand\ham@haslogo{\ifdefstring{\ham@logo}{none}{\@secondoftwo}{\@firstoftwo}}
+\AtBeginDocument{\ifx\ham@title\@empty\else\hypersetup{pdftitle={\ham@title}}\fi
+  \ifx\ham@author\@empty\else\hypersetup{pdfauthor={\ham@author}}\fi}
+
+% ------------------------------------------------------------------ lists and tables
+\ifham@beamer\else
+  \setlist{itemsep=2pt,topsep=1.5pt,parsep=0pt,leftmargin=1.2em}
+  \setlist[itemize]{label={\color{fmdial}\raisebox{0.12ex}{\small\textbullet}}}
+  \setlist[enumerate]{label={\color{fmdialdark}\bfseries\arabic*.},leftmargin=1.5em}
+  \setlist[description]{font={\bfseries\color{fmink}}}
+\fi
+\renewcommand{\arraystretch}{1.22}
+\setlength{\heavyrulewidth}{0.7pt}\setlength{\lightrulewidth}{0.35pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\providecommand{\hd}[1]{\textbf{\color{fmink}#1}}
+\pgfplotsset{every axis/.append style={font=\sffamily\small}}
+
+% ------------------------------------------------------------------ boxes and small parts
+% Boxes take the full line width by default. The optional argument sets another width.
+\newcommand\hamboxfont{}
+\newcommand\ham@box[4]{\fcolorbox{#1}{#2}{\parbox{\dimexpr#3-2\fboxsep-2\fboxrule}{\raggedright\hamboxfont#4}}}
+\NewDocumentCommand\notebox{O{\linewidth}+m}{\ham@box{fmdial}{fmdiallight}{#1}{#2}}
+\NewDocumentCommand\tracebox{O{\linewidth}+m}{\ham@box{fmtrace}{fmtracelight}{#1}{#2}}
+\NewDocumentCommand\alertbox{O{\linewidth}+m}{\ham@box{fmalert}{fmalertlight}{#1}{#2}}
+\NewDocumentCommand\navybox{O{\linewidth}+m}{\ham@box{fmnavy}{fmnavylight}{#1}{#2}}
+% \tile{colour}{value}{text}: a key number. Size and alignment are set by the class or theme.
+\newlength\hamtileheight\setlength\hamtileheight{21mm}
+\newcommand\hamtilevaluefont{\fontsize{28}{32}\selectfont}
+\newcommand\hamtilealign{\centering}
+\newcommand\hamtiletextfont{}
+\newcommand\tile[3]{\fcolorbox{fmrule}{fmstrip}{\parbox[t][\hamtileheight]{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{%
+  \hamtilealign\vspace{0.6mm}{\hamtilevaluefont\bfseries\color{#1}#2}\par\vspace{1.5mm}{\hamtiletextfont\color{fmink2}#3}}}}
+\newcommand\hamcaptfont{\small}
+\providecommand\capt[1]{{\hamcaptfont\color{fmink2}\raggedright#1\par}}
+\providecommand\sub[1]{\textbf{\color{fmink}#1}\enspace}
+\providecommand\est{\textsuperscript{\color{fmdialdark}est}}
+\providecommand\muted[1]{{\color{fmmuted}#1}}
+
+% ------------------------------------------------------------------ title band
+% \makeheader: a navy band across the top of the page with an amber rule under it. Inside: the
+% kicker line (amber: kicker, date, status) with the author on the right, the title (white), the
+% subtitle (light teal) and the logo on the right. The band is \hamheadtop above and \hamheadbottom
+% below the text, so it grows with a long title. The text below starts \hamheadgap under the rule.
+% Classes and styles set the sizes. Any geometry works (the band ignores the top margin).
+\newcommand\hamheadkickerfont{\fontsize{13}{16}\selectfont}
+\newcommand\hamheadtitlefont{\fontsize{33}{36}\selectfont}
+\newcommand\hamheadsubtitlefont{\fontsize{14}{17}\selectfont}
+\newcommand\hamheadlogofont{\fontsize{44}{44}\selectfont}
+\newlength\hamheadtop\setlength\hamheadtop{5.5mm}
+\newlength\hamheadbottom\setlength\hamheadbottom{5mm}
+\newlength\hamheadrule\setlength\hamheadrule{1.4mm}
+\newlength\hamheadgap\setlength\hamheadgap{5mm}
+\newlength\hamheadskip\setlength\hamheadskip{2mm}
+\newsavebox\ham@headbox\newsavebox\ham@logobox\newsavebox\ham@authbox\newsavebox\ham@sidebox
+\newlength\ham@logow\newlength\ham@bandh\newlength\ham@headw
+\newcommand\ham@sep{\enspace\textperiodcentered\enspace}
+\newif\ifhamkickerdate\hamkickerdatetrue   % \hamkickerdatefalse: no date in the kicker line
+\newcommand\ham@kickerline{%
+  \ifx\ham@kicker\@empty\else\ham@kicker\fi
+  \ifhamkickerdate\ifx\ham@date\@empty\else\ifx\ham@kicker\@empty\else\ham@sep\fi\thedocdate\fi\fi
+  \ifx\ham@status\@empty\else\ham@sep\ham@status\fi}
+\newcommand\hamheadcompactfont{\fontsize{20}{24}\selectfont}
+% \makeheader[compact]: a lower band for the following pages of a poster (smaller title, no subtitle)
+\NewDocumentCommand\makeheader{o}{\ham@header{#1}\ham@afterheader}
+\newcommand\ham@afterheader{}
+\newcommand\ham@header[1]{\par\begingroup
+  \IfValueT{#1}{\ifstrequal{#1}{compact}{\let\hamheadtitlefont\hamheadcompactfont\def\ham@subtitle{}}{}}%
+  \setlength\ham@headw{\textwidth}%
+  % \docheadside: a box at the right end of the band, the text gets the rest of the width
+  \sbox\ham@sidebox{}\ifx\ham@headside\@empty\else
+    \sbox\ham@sidebox{\ham@headside}\setlength\ham@headw{\dimexpr\textwidth-\wd\ham@sidebox-\hamheadskip*2\relax}\fi
+  \ham@haslogo{\sbox\ham@logobox{\hamheadlogofont\thedoclogo[inverse]}%
+    \setlength\ham@logow{\dimexpr\wd\ham@logobox+0.03\ham@headw\relax}}%
+    {\sbox\ham@logobox{}\setlength\ham@logow{0pt}}%
+  \sbox\ham@headbox{\parbox[b]{\ham@headw}{\raggedright\sffamily
+    {\hamheadkickerfont\sbox\ham@authbox{\mdseries\color{white}\ham@author}%
+     \parbox[t]{\dimexpr\ham@headw-\wd\ham@authbox-1.5em}{\raggedright\bfseries\color{fmdial}\ham@kickerline}\hfill
+     \usebox\ham@authbox}\par
+    \vspace{\hamheadskip}%
+    \parbox[b]{\dimexpr\ham@headw-\ham@logow}{\raggedright\hamheadtitlefont\bfseries\color{white}\ham@title}%
+    \hfill\usebox\ham@logobox\par
+    \ifx\ham@subtitle\@empty\else\vspace{\hamheadskip}{\hamheadsubtitlefont\color{fmtracelight}\ham@subtitle\par}\fi}}%
+  \setlength\ham@bandh{\dimexpr\ht\ham@headbox+\dp\ham@headbox+\hamheadtop+\hamheadbottom\relax}%
+  \ifdim\dimexpr\ht\ham@sidebox+\dp\ham@sidebox+\hamheadtop+\hamheadbottom\relax>\ham@bandh
+    \setlength\ham@bandh{\dimexpr\ht\ham@sidebox+\dp\ham@sidebox+\hamheadtop+\hamheadbottom\relax}\fi
+  \thispagestyle{empty}%
+  \noindent\begin{tikzpicture}[remember picture,overlay]
+    \fill[fmink] (current page.north west) rectangle ([yshift=-\ham@bandh]current page.north east);
+    \fill[fmdial] ([yshift=-\ham@bandh]current page.north west) rectangle
+      ([yshift=-\ham@bandh-\hamheadrule]current page.north east);
+    \node[anchor=north west,inner sep=0pt,outer sep=0pt] at
+      ([xshift=1in+\hoffset+\oddsidemargin,yshift=-\hamheadtop]current page.north west) {\usebox\ham@headbox};
+    \ifx\ham@headside\@empty\else\node[anchor=north east,inner sep=0pt,outer sep=0pt] at
+      ([xshift=1in+\hoffset+\oddsidemargin+\textwidth,yshift=-\hamheadtop]current page.north west)
+      {\usebox\ham@sidebox};\fi
+  \end{tikzpicture}\par\nointerlineskip
+  \vspace*{\dimexpr\ham@bandh+\hamheadrule-1in-\voffset-\topmargin-\headheight-\headsep-\topskip-\parskip\relax}%
+  \par\nointerlineskip\vspace{\hamheadgap}\endgroup}

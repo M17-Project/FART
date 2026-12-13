@@ -1,0 +1,74 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against include/fart/mac.h (enum fart_mac_access, the defaults of retry limit, access
+% order and open slots), src/daemon/config_keys.def ([mac] access, retry_limit, agg_max_frames,
+% agg_max_airtime_ms, qos, rdg, max_burst_ms, [phy] cca_*, [busy]) and src/daemon/ctl_cmds.def
+% (busy).
+\section{Channel access}\label{gs:mac}
+
+Before a station transmits, it listens. Its carrier sense compares the power in the channel with a
+threshold 10\,dB above the noise floor that it measures all the time, and it waits while the channel
+is in use. When the channel falls quiet, the stations must not all start at the same moment, so
+the default channel access of \FART{} (\key{mac.access} \val{order}) gives each active station,
+that is a station that started an exchange in the last few seconds, its own slot after a short idle
+time, in the order of the node addresses. A station with nothing to send lets its slot pass. One
+more slot in each round is open for the stations that were not active, so a round with N active
+stations has N\,+\,1 slots. A station whose frame was lost lets a random number of its turns pass
+before it repeats the frame. After two losses in its own slot, which means that it collided with a
+station that it does not hear, it falls back to a random backoff over all slots. Stations that hear
+each other therefore rarely collide, while the random access of IEEE 802.11 (\val{random}) lets
+them collide now and then, which costs a whole burst each time. Slots do not help between two
+stations that do not hear each other.
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize,x=1mm,y=1mm]
+  \foreach \y/\n in {16/N0CALL,8/N1CALL,0/N2CALL}
+    {\node[anchor=east] at (-2,\y+2) {\n};\draw[fmink2] (0,\y) -- (150,\y);}
+  % N0CALL: an aggregate of three frames to N1CALL
+  \foreach \x in {0,14,28} \draw[fill=fmdial,draw=fmink] (\x,16) rectangle ++(13,4);
+  \node at (20.5,22.5) {DATA, DATA, DATA (one burst)};
+  % N1CALL: block acknowledgement
+  \draw[fill=fmnavy,draw=fmink] (45,8) rectangle ++(8,4);
+  \node[text=white] at (49,10) {BA};
+  % idle and slots
+  \fill[fmstrip] (54,-4) rectangle ++(10,28);
+  \node at (59,-6) {idle};
+  % one round: a slot for each of the three active stations, starting behind N0CALL, which
+  % started the last exchange, and the open slot last (mac.c, "slots")
+  \foreach \x/\slotname in {64/N1CALL,74/N2CALL,84/N0CALL,94/open}
+    {\draw[fmink2,dashed] (\x,-4) -- (\x,24);\node[anchor=north] at (\x+5,-4) {\slotname};}
+  \draw[fmink2,dashed] (104,-4) -- (104,24);
+  % N2CALL sends in its own slot, the second of the round
+  \draw[fill=fmdial,draw=fmink] (74,0) rectangle ++(30,4);
+  \node[fill=white,inner sep=0.6pt] at (89,6.2) {DATA to N1CALL};
+  \draw[fill=fmnavy,draw=fmink] (107,8) rectangle ++(6,4);
+  \node[text=white] at (110,10) {ACK};
+\end{tikzpicture}
+\end{center}
+\capt{Ordered access, drawn schematically. N0CALL sends an aggregate of three frames, N1CALL
+acknowledges all of them with one block acknowledgement (BA), and after a short idle time the round
+has a slot for each of the three active stations, starting behind N0CALL, which started the last
+exchange, and one open slot. N1CALL has nothing to send, so N2CALL starts in its own slot, the
+second. The open slot is the last one of the round, or the first after every second exchange.}
+\medskip
+
+The receiver of a data frame answers at once with an acknowledgement (ACK), and the sender repeats a
+frame that was not acknowledged, up to 7 times by default. To save the time of the channel access, the sender puts up to 16 frames into one burst, an
+aggregate of at most 250\,ms on the air. The receiver acknowledges it with one block acknowledgement
+that lists the frames it got, so that only the lost ones go again. The receiver may also answer an aggregate with its own data right after the
+block acknowledgement (the reverse direction grant), so that a two-way exchange such as a file
+transfer with its TCP acknowledgements does not wait for the channel twice. No station holds the
+channel longer than 1\,s.
+
+\prog{fartd} also sorts the IP traffic into classes by its first datagram. A ping, a DNS query or a
+UDP flow that starts with a small datagram is interactive and goes first, so that an \prog{ssh}
+session stays usable while a large download runs. \details{ini:mac}
+
+\subsection{The busy channel rule}
+
+\FART{} never transmits over a signal that is not \FART{}. Next to the carrier sense, a busy channel detector watches how much of the last 10\,s carried such
+foreign signals. When it is more than 20\,\%, or when a steady carrier stands 15\,dB or more above
+the noise in the channel, the station does not transmit at all until the channel is clear again. \FART{} frames, even those of another
+network, never count as foreign. The web UI shows the result as \val{CLEAR} or \val{BUSY}, and
+\prog{fartctl busy} shows the numbers behind it. A link on a busy channel is therefore slow or does
+not send at all, and the answer is another frequency, never a way around the rule.
+\details{sec:fartd-busy}

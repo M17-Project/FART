@@ -1,0 +1,42 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% \nibblebadge[<options>]{<figure>}: the rectangular sticker of FART, the stacked logo on the left and
+% Mr. Nibble on the right, standing as tall as the logo and looking at it, on a white rounded rectangle.
+% Read it inside \makeatletter after docs/style/packet/sticker.tex, whose CutContour colour space and
+% boxes it uses.
+% Options: dark (navy sticker, the inverse logo, a light teal rim; give the figure a white halo),
+% print (as for \nibblesticker: 2 mm bleed and the cut line in CutContour), logo size (the font
+% size of the logo, default 66 pt), margin (from the cut line to the logo and the figure, default
+% 6 mm), gap (between the logo and the figure, default 5 mm), radius (of the corners, default 4 mm),
+% rim (the width of the teal line 1.6 mm inside the cut line; 0pt draws none, default 0.8 pt).
+% The figure (a PDF of packet.py) is scaled to the height of the logo from the baseline of the subtitle
+% to the top of the waves, and its soles stand on that baseline.
+\pgfkeys{/nbbd/.is family,/nbbd,print/.is if=nbst@print,dark/.is if=nbst@dark,logo size/.store in=\nbbd@fs,logo size=66,
+  margin/.store in=\nbbd@m,margin=6mm,gap/.store in=\nbbd@g,gap=5mm,radius/.store in=\nbbd@R,radius=4mm,
+  rim/.store in=\nbbd@rim,rim=0.8pt}
+\newcommand\nbbd@path[2]{% inset, style
+  \path[#2] (\nbbd@xa+#1,\nbbd@ya+#1) [rounded corners=\nbbd@R-#1] rectangle (\nbbd@xb-#1,\nbbd@yb-#1);}
+\NewDocumentCommand\nibblebadge{O{}m}{\begingroup\nbst@printfalse\nbst@darkfalse\pgfqkeys{/nbbd}{#1}%
+  \sbox\nbst@logo{\fontsize{\nbbd@fs}{\nbbd@fs}\selectfont\ifnbst@dark\FARTlogo[stacked,inverse]\else\color{fmink}\FARTlogo[stacked]\fi}%
+  % the stacked logo: its baseline is that of the subtitle, its height ends at the cap height of the
+  % letters, the waves rise 0.216 em above it and its depth is that of the descenders of the subtitle
+  \pgfmathsetmacro\nbbd@top{\ht\nbst@logo+0.216*\nbbd@fs}%
+  \pgfmathsetmacro\nbbd@bl{-\dp\nbst@logo}% bottom of the descenders
+  \sbox\nbst@fig{\includegraphics[height=\nbbd@top pt]{#2}}%
+  \pgfmathsetmacro\nbbd@fx{\wd\nbst@logo+\nbbd@g}%
+  \pgfmathsetmacro\nbbd@xa{-\nbbd@m}\pgfmathsetmacro\nbbd@xb{\nbbd@fx+\wd\nbst@fig+\nbbd@m}%
+  \pgfmathsetmacro\nbbd@ya{\nbbd@bl-\nbbd@m}\pgfmathsetmacro\nbbd@yb{\nbbd@top+\nbbd@m}%
+  \begin{tikzpicture}[x=1pt,y=1pt,line join=round]
+    \ifnbst@print
+      \nbbd@path{-2mm}{use as bounding box,fill=\ifnbst@dark fmink\else white\fi}%
+    \else
+      \nbbd@path{0pt}{use as bounding box}\nbbd@path{0pt}{fill=\ifnbst@dark fmink\else white\fi}%
+    \fi
+    \ifdim\nbbd@rim>0pt \nbbd@path{1.6mm}{draw=\ifnbst@dark fmtracelight\else fmtrace\fi,line width=\nbbd@rim}\fi
+    \ifnbst@print
+      \begin{scope}\pgfsys@invoke{/CutContour CS 1 SC}\nbbd@path{0pt}{draw,line width=0.25pt}\end{scope}%
+    \else
+      \nbbd@path{0.2pt}{draw=fmrule,line width=0.4pt}%
+    \fi
+    \node[inner sep=0pt,anchor=base west] at (0,0) {\usebox\nbst@logo};
+    \node[inner sep=0pt,anchor=south west] at (\nbbd@fx,0) {\usebox\nbst@fig};
+  \end{tikzpicture}\endgroup}

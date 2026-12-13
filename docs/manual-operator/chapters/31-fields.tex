@@ -1,0 +1,14 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% The fields of the responses of fartd: made from src/daemon/ctl_fields.def.
+\chapter{The output fields}\label{ch:fields}
+
+This chapter lists every value that \prog{fartd} returns in its responses, in the order in which
+\prog{fartctl} displays them. A section is a group of single values, and a table has one row per
+station, key or level with the same columns in every row. The unit of a value stands after its
+name. A value without a unit is a text, a plain number or, where the description says so, a counter
+of events since the start of \prog{fartd}.
+
+\prog{fartctl help} followed by a command prints the same descriptions on the station.
+
+
+\input{\refdir ref-fields}

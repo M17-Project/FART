@@ -1,0 +1,73 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-linht-ctl in the manual and its man page (gen-reference.py). */
+TOOL("fart-linht-ctl", 8, "RF path helper of fartd on the LinHT")
+SYNOPSIS("fart-linht-ctl --freq HZ [OPTIONS]")
+P("@prog{fart-linht-ctl} is the RF path helper of the LinHT, and @prog{fartd} starts it with "
+    "@key{radio.ctl_cmd}. It is the only FART program that touches the SPI bus and the GPIO "
+    "lines: it sets up the SX1255, switches the T/R switch, the PA enable line and the "
+    "attenuators, drives the red LED and holds the quiet lease of the charger while the radio is "
+    "in use. For the online TX DC calibration and the die temperature it also keeps the receiver "
+    "on during a burst that @prog{fartd} observes (@cmd{tx observe}). It talks to @prog{fartd} on its standard input and output (@see{sec:fartd-helper} "
+    "and @see{ch:fartd}), so you do not run it by hand, but its options are part of "
+    "@key{radio.ctl_cmd} in @file{fartd.ini}.")
+TABLE("Option", "Meaning, default", "36mm")
+ROW("@opt{--freq} 'HZ'",
+    "carrier for RX and TX (zero IF), 420 to 470 MHz")
+ROW("@opt{--ppm} 'PPM'",
+    "reference correction, 0")
+ROW("@opt{--rate} 'KHZ'",
+    "SX1255 sample rate 125, 250 or 500 kHz, 500")
+ROW("@opt{--lna} 'DB'",
+    "RX LNA gain 0 to 48 dB, 24")
+ROW("@opt{--pga} 'DB'",
+    "RX PGA gain 0 to 30 dB, 24")
+ROW("@opt{--dac} 'DB'",
+    "TX DAC gain -9, -6, -3 or 0 dB, -9")
+ROW("@opt{--mix} 'DB'",
+    "TX mixer gain -37.5 to -7.5 dB, -37.5")
+ROW("@opt{--att1} 'DB', @opt{--att2} 'DB'",
+    "RX attenuators 0 to 31.5 dB, not set when absent")
+ROW("@opt{--tx-allow}",
+    "accept 'tx', without it the helper receives only")
+ROW("@opt{--pa-allow}",
+    "accept TX levels with the external PA, without it the PA stays off")
+ROW("@opt{--tx-min-hz} 'HZ', @opt{--tx-max-hz} 'HZ'",
+    "the allowed range of the signal for 'tx', @opt{--tx-allow} needs both, around the carrier")
+ROW("@opt{--tx-bw-hz} 'HZ'",
+    "occupied bandwidth of the signal around the carrier (@prog{fartd} puts in %b), which must "
+    "stay inside the range, 0")
+ROW("@opt{--pa-max-drive} 'DB'",
+    "highest drive (mixer plus DAC gain) of a level with the PA, -20.5 dB, at most -18.5 dB")
+ROW("@opt{--max-tx-ms} 'MS'",
+    "longest transmit state, 10 to 10000 ms, 1500")
+ROW("@opt{--rx-on-in-tx}",
+    "keep the SX1255 receiver on in transmit state, so the station hears its own burst, not with "
+    "the PA")
+ROW("@opt{--spi-hz} 'HZ'",
+    "SPI clock, 4000000")
+ROW("@opt{--rt-prio} 'N'",
+    "run with SCHED_FIFO priority 1 to 99, off by default")
+ROW("@opt{--bench}",
+    "measure the parts of a T/R change at the start, without a transmission")
+ROW("@opt{--spi} 'DEV'",
+    "@file{/dev/spidev0.0}")
+ROW("@opt{--gpiochip} 'DEV'",
+    "chip of the SX1255 reset line, @file{/dev/gpiochip0}")
+ROW("@opt{--reset-line} 'N'",
+    "22")
+ROW("@opt{--charger-quiet} 'MODE'",
+    "quiet lease of @prog{linht-chargerd} (charger in HIZ) while the radio is in use: 'off', 'on'"
+    " or 'auto', 'auto'")
+ROW("@opt{--charger-quiet-soc} 'PCT'",
+    "'auto': only while the battery is at least PCT, 50 %")
+ROW("@opt{--charger-resume-soc} 'PCT'",
+    "'auto': after a low end take the lease again at PCT, the quiet level plus 20")
+ROW("@opt{--link-conf} 'FILE'",
+    "@file{link.conf}: with 'charge = yes' there no lease for the link, "
+    "@file{/etc/fart/link.conf}, empty for none")
+ROW("@opt{--help}",
+    "print the usage text")
+P("A value out of its range, a rate that is not one of the three and @opt{--tx-allow} without a"
+    " range around the carrier end the start with exit status 2, and a failure of the hardware "
+    "set-up ends it with 1. In normal work the helper ends when @prog{fartd} closes its input, "
+    "and it goes to receive state first.")

@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-link in the manual and its man page (gen-reference.py). */
+TOOL("fart-link", 8, "link mode of the LinHT, laptops connected over FART")
+SYNOPSIS("fart-link on | off | enable | disable")
+SYNOPSIS("fart-link status [--json] [--status FILE]")
+SYNOPSIS("fart-link plan [-c CONF] [--mgmt ADDR...]")
+SYNOPSIS("fart-link usb-setup [-c CONF] [--fartd-ini FILE] [--root DIR] [--remove]")
+SYNOPSIS("                    [--dry-run] [--no-reload]")
+SYNOPSIS("fart-link run | want-quiet | charger [-c CONF]")
+P("@prog{fart-link} is the link mode of the LinHT, in which the laptops on the USB links of two"
+    " or more units reach each other over FART. It sets up a 1:1 NAT of the laptop, IP "
+    "forwarding, a firewall chain and the routes to the laptops of the stations that are heard, "
+    "and it undoes all of it when it stops. The procedure is in @see{ch:linht-link-mode}, and its"
+    " configuration @file{/etc/fart/link.conf} is in @see{ch:linht-files}.")
+TABLE("Command, option", "Meaning", "30mm")
+ROW("'on', 'off'",
+    "start or stop @prog{fart-link.target} now")
+ROW("'enable', 'disable'",
+    "enable or disable link mode at boot, and 'enable' also starts it now")
+ROW("'status'",
+    "show the service state, the routes and the laptop address, @opt{--json} as JSON, "
+    "@opt{--status} 'FILE' reads another status file than @file{/run/fart-link/status.json}")
+ROW("'plan'",
+    "the addresses, the drop-in of the USB network, the NAT and firewall rules of this unit, "
+    "without a change, @opt{--mgmt} gives the addresses of the USB link instead of reading them")
+ROW("'usb-setup'",
+    "write the permanent drop-in of the USB network, which adds the route to the link network to "
+    "the DHCP lease of the laptop, and for a hotspot whose uplink is the USB link a default route"
+    " of the unit through the laptop (the installer and 'fart-mode role-apply' run it). "
+    "@opt{--fartd-ini} names @file{fartd.ini}, @opt{--root} works in a tree in place of @file{/},"
+    " @opt{--remove} removes the drop-in, @opt{--dry-run} changes nothing, @opt{--no-reload} does"
+    " not reload systemd-networkd")
+ROW("'run'",
+    "the service @prog{fart-link-net.service} itself. In the roles client and hotspot it writes "
+    "'LINK by role' into the status file and ends without a change")
+ROW("'want-quiet'",
+    "exit status 0 when @file{link.conf} has 'charge = no' (the condition of "
+    "@prog{fart-link-quiet.service})")
+ROW("'charger'",
+    "apply 'charge' of @file{link.conf} to a running link mode, which the field UI does after SET")
+ROW("@opt{-c}, @opt{--conf} 'CONF'",
+    "@file{link.conf}, default @file{/etc/fart/link.conf}")
+P("An error of the configuration or of the system ends with a message that starts with "
+    "'fart-link:' and exit status 1. 'on', 'off', 'enable' and 'disable' return the exit status "
+    "of @prog{systemctl}.")

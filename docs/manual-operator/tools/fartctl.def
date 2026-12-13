@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The first sections of chapter "The commands of fartctl" and the man page fartctl(1)
+   (gen-reference.py). The options come from tools/fartctl/fartctl_opts.def, and the man
+   page gets the commands and the fields of the responses from the tables of fartd. */
+TOOL("fartctl", 1, "talk to a running FART station daemon")
+SEC("Running fartctl", "tool:fartctl", "DESCRIPTION")
+SYNOPSIS("fartctl [-s SOCKET | -n NAME] [--raw | --json] COMMAND [ARG...]")
+P("@prog{fartctl} sends one command to a running @prog{fartd} over its control socket and prints "
+    "the response. The words after the options are joined with spaces into one command of at most "
+    "511 bytes, which goes to @prog{fartd} unchanged. The commands with their arguments are listed "
+    "in @see{sec:fartctl-commands}, the fields of the responses in @see{ch:fields} and the control "
+    "socket itself in @see{sec:fartd-protocol}.")
+P("On a station that was installed as a system service, a LinHT for example, @prog{fartctl} finds "
+    "the socket @file{/run/fart/fartd.ctl} by itself, so @cmd{status} is all you type. A station "
+    "that was started by hand has its socket in its working directory, and you name it with "
+    "@opt{-n} or @opt{-s}. Without these options @prog{fartctl} takes the socket of the environment "
+    "variable 'FARTCTL_SOCKET', else @file{/run/fart/fartd.ctl} when that file exists, else "
+    "@file{fartd-fart0.ctl} in the current directory.")
+OPTIONS(fartctl)
+SEC("Output", "", "OUTPUT FORMAT")
+P("By default @prog{fartctl} prints a text table for people: the values grouped by section, each "
+    "with its key, and then each table with one column per key. With @opt{--raw} it prints the "
+    "response lines as @prog{fartd} sends them, which is the stable form for scripts. With "
+    "@opt{--json} it prints one JSON object. In it each section is an object of its keys, and the "
+    "rows of each table are an array named after the row with an 's' at the end, for example "
+    "'neighbours'. A value that reads as a decimal number is a JSON number, 'nan' becomes 'null', "
+    "and everything else stays a string, the hexadecimal node addresses included.")
+P("@cmd{help} is printed as it is in every mode. @prog{fartctl} answers @cmd{help} and "
+    "@cmd{help COMMAND} itself, so it lists the commands also without a running @prog{fartd}.")
+P("A command that changes a radio setting (@cmd{txpower}, @cmd{atten}, @cmd{rxgain} and "
+    "@cmd{freq}) cannot be carried out while a burst is on the air. @prog{fartd} then "
+    "waits for the end of the burst and responds with the applied state, so a script needs no retry "
+    "loop. Only when the station transmits for more than 1 s without a pause does the command fail "
+    "with an error.")
+SEC("Exit status", "", "EXIT STATUS")
+P("@prog{fartctl} exits with 0 when @prog{fartd} answered 'ok', and with 1 when the socket cannot "
+    "be reached, no answer came within 5 s or the answer was an error, whose text then goes to "
+    "standard error. A wrong command line gives exit status 2.")

@@ -1,0 +1,62 @@
+% Palette of the FART manual, shared by every FART document. Colour names start with fm.
+% FART manual palette: "radio dial". Deep navy ink and a cool panel grey, an amber dial accent,
+% a scope-trace teal, and an alert red for open items.
+% Contrast on white (WCAG): ink 16:1, ink2 9:1, navy 9.3:1, alert 6.6:1, trace 5.3:1, dialdark 5.2:1,
+% muted 5.0:1. fmdial (amber, 2.2:1) is for rules, bars and fills only, never for text.
+% Plot colours: Paul Tol's "vibrant" scheme (designed to stay distinct for colour-blind readers);
+% the cycle list also varies line style and marker, so plots stay readable in greyscale.
+\RequirePackage{xcolor}
+% ---- neutrals
+\definecolor{fmink}{HTML}{14213D}       % body headings, strong text
+\definecolor{fmink2}{HTML}{3D4A5C}      % secondary text, box text, diagram lines
+\definecolor{fmmuted}{HTML}{646E7D}     % captions of minor items, inactive entries in the strip
+\definecolor{fmrule}{HTML}{CED5DE}      % table rules, dotted leaders, lanes
+\definecolor{fmstrip}{HTML}{EDF1F5}     % outer strip and light panels
+\definecolor{fmpaper}{HTML}{FFFFFF}
+% ---- accents (semantic)
+\definecolor{fmdial}{HTML}{E8A317}      % amber dial: rules, progress bar, bullets, fills (not text)
+\definecolor{fmdialdark}{HTML}{A15C00}  % amber for text: chapter labels, numbers, citations
+\definecolor{fmdiallight}{HTML}{FBEBC4} % amber tint: notes, inline open tags
+\definecolor{fmtrace}{HTML}{00796B}     % scope-trace teal: definitions, subsection numbers
+\definecolor{fmtracelight}{HTML}{D7EEEA}
+\definecolor{fmnavy}{HTML}{23477A}      % requirements, links
+\definecolor{fmnavylight}{HTML}{E0E7F1}
+\definecolor{fmalert}{HTML}{B42318}     % open items
+\definecolor{fmalertlight}{HTML}{F9E0DC}
+% ---- categorical colours for plots and diagrams (Paul Tol, vibrant), in cycle order
+\definecolor{fmplotblue}{HTML}{0077BB}
+\definecolor{fmplotorange}{HTML}{EE7733}
+\definecolor{fmplotteal}{HTML}{009988}
+\definecolor{fmplotmagenta}{HTML}{EE3377}
+\definecolor{fmplotcyan}{HTML}{33BBEE}
+\definecolor{fmplotred}{HTML}{CC3311}
+\definecolor{fmplotgrey}{HTML}{BBBBBB}
+\colorlet{fmcat1}{fmplotblue}
+\colorlet{fmcat2}{fmplotorange}
+\colorlet{fmcat3}{fmplotteal}
+\colorlet{fmcat4}{fmplotmagenta}
+\colorlet{fmcat5}{fmplotcyan}
+\colorlet{fmcat6}{fmplotred}
+\colorlet{fmcat7}{fmplotgrey}
+% ---- pgfplots cycle list "fart": colour + line style + marker (greyscale-safe), default for all axes
+\RequirePackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\pgfplotscreateplotcyclelist{fart}{%
+  {fmcat1,solid,thick,mark=*,mark options={solid,fill=fmcat1}},%
+  {fmcat2,dashed,thick,mark=square*,mark options={solid,fill=fmcat2}},%
+  {fmcat3,dotted,very thick,mark=triangle*,mark options={solid,fill=fmcat3}},%
+  {fmcat4,dashdotted,thick,mark=diamond*,mark options={solid,fill=fmcat4}},%
+  {fmcat5,densely dashed,thick,mark=o,mark options={solid}},%
+  {fmcat6,densely dotted,very thick,mark=x,mark options={solid}},%
+  {fmcat7,loosely dashed,thick,mark=+,mark options={solid}}%
+}
+\pgfplotsset{every axis/.append style={cycle list name=fart,font=\sffamily\small,
+  axis line style={fmink2},tick style={fmink2},label style={text=fmink},tick label style={text=fmink2},
+  grid style={fmrule,line width=0.3pt},legend style={draw=fmrule,fill=fmpaper,font=\sffamily\footnotesize}}}
+% ---- deprecated aliases (old names used by early chapter drafts); use the names above in new code
+\colorlet{fmamber}{fmdial}\colorlet{fmamberlight}{fmdiallight}
+\colorlet{fmflame}{fmplotorange}\colorlet{fmflamelight}{fmalertlight}
+\colorlet{fmblue}{fmplotblue}\colorlet{fmbluelight}{fmnavylight}
+\colorlet{fmteal}{fmtrace}\colorlet{fmteallight}{fmtracelight}
+\colorlet{fmviolet}{fmnavy}\colorlet{fmvioletlight}{fmnavylight}
+\colorlet{fmrose}{fmplotmagenta}\colorlet{fmsky}{fmplotcyan}

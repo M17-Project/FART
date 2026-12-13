@@ -1,0 +1,222 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes the charger lease of platform/linht/ctl, the clock handling of platform/linht/package/install.sh and linht-gnssd, platform/linht/scripts/fart-mode, the traffic generator of src/daemon, platform/linht/field-log and the units of platform/linht/systemd.
+\chapter{Battery, clock, logs and troubleshooting}\label{ch:logs}
+
+This chapter describes how the LinHT handles its battery and its charger while the radio runs,
+where the unit gets its time, how to switch between \FART{} and the stock software, how to make test
+traffic by hand, and where the logs are. It ends with a table of problems and their remedies.
+
+\section{Charger and battery}\label{sec:op-charger}
+
+The LinHT runs from a two-cell battery that the charger chip charges from USB. While it charges from
+USB, the charger raises the noise floor of the receiver by several dB. In its high-impedance state
+(HIZ) charging stops and the unit runs from the battery, so the charger no longer adds charging
+noise. \prog{linht-chargerd} owns the charger and grants quiet leases, which are requests of a
+program to keep the charger in HIZ.
+
+The RF path helper takes one quiet lease while the radio is in use and none while it is idle, so an
+idle unit charges. With \key{radio.active} \val{tx} of the template, the radio is in use while the
+transmitter switch is on, which is during the link, the aiming and the search of the field UI. The
+helper does not take the lease per burst, because leaving HIZ restarts the converter and its
+transient would fall into the next receive. Its options in \key{radio.ctl_cmd} set the rules:
+
+\begin{itemize}
+\item \opt{--charger-quiet} \val{auto} (the template) takes the lease only while the battery is at
+  least at \opt{--charger-quiet-soc}, 50\,\% in the template. After the battery fell below it, the
+  lease comes back at \opt{--charger-resume-soc}, which is 20 percentage points higher by default. \val{on}
+  takes the lease at any level, and \val{off} never takes one.
+\item The helper renews the lease every 60\,s for 120\,s, so a lease ends by itself within 120\,s
+  when the helper is gone.
+\end{itemize}
+
+\prog{linht-chargerd} keeps its own limits on top of these: it grants no new lease below 25\,\% state
+of charge, ends all leases at 20\,\%, so that the charger charges again, and grants leases again from
+40\,\% (\val{quiet_resume_soc} of \file{/etc/linht/chargerd.conf}). In the link mode, Charger \val{charge} in SET (\val{charge = yes} in \file{link.conf}) lets
+the unit charge during the link, because then no program takes a quiet lease for it
+(chapter~\ref{ch:linht-link-mode}). The field test and the PA test keep the charger in HIZ for
+their whole run whatever that key says.
+
+The header of the field UI shows the state of charge in the colour of what the charger does: white
+on battery, cyan while charging, green when full, amber when USB is connected but charging is
+disabled (HIZ), and red for a charger fault or below 15\,\%. \val{BAT--} means that
+\prog{linht-chargerd} does not run. The field logger records the battery voltage, the current, the
+state of charge and the charger temperature every 5\,s.
+
+\section{Clock}\label{sec:first-clock}
+
+The MAC of \FART{} does not need the wall clock, but the logs do. The session directories of the
+field logger and every log line carry the time of the unit, and the counter in each signature
+starts from that clock. The replay state in \file{/var/lib/fart/auth-state} keeps the last
+counters over a restart, so that a clock that went back does not make the other stations drop the
+signed frames of the unit.
+
+The RTC of the SoC (\file{/dev/rtc0}) is not backed up, so \prog{rtc1-hctosys.service} sets the
+clock at boot from the AB1805 (\file{/dev/rtc1}), which has its own backup cell. The GNSS daemon
+\prog{linht-gnssd} also takes the time from the receiver at a stable fix, and two keys of
+\file{/etc/linht/gnssd.conf} decide what it does with it:
+
+\begin{itemize}
+\item \val{system_clock} is \val{auto} (the default), \val{always} or \val{off}. \val{auto} steps
+  the system clock when it is wrong, unless NTP keeps it synchronised, \val{always} steps it even
+  against NTP, and \val{off} never touches it.
+\item \val{rtc} is \val{on} (the default) or \val{off}. With \val{on} the daemon writes the time
+  into the AB1805, so the next boot starts with a good clock.
+\end{itemize}
+
+When the AB1805 has lost its time, for example after its backup cell ran flat, the installer
+summary says that the clock is before the build of the package. A GNSS fix outdoors then sets it,
+or you set it by hand in UTC and store it in the AB1805:
+
+\begin{code}
+date -u -s 'YYYY-MM-DD HH:MM:SS' && hwclock -w -f /dev/rtc1 --utc
+\end{code}
+
+The kernel log of a unit whose AB1805 has lost its time shows \val{Oscillator failure, data is
+invalid}. In that case \prog{rtc1-hctosys.service} cannot set a good clock at boot, so set it once
+as above.
+
+The field UI shows where the clock came from with one letter at the right of the date on STA
+(section~\ref{sec:ui-sta}), and a \val{-} right after a boot usually means that the AB1805 had no
+valid time.
+
+\section{Normal use and test modes}
+
+\prog{fart-mode} switches a unit between \FART{} and the stock software of the image. \FART{} mode
+is \prog{fart-field.target}, which runs \prog{fartd}, the field logger and the field UI, and the
+installer enables it at boot.
+
+\prog{fart-mode on} starts \FART{} mode now, \prog{fart-mode off} goes back to the stock software,
+\prog{fart-mode enable} and \prog{fart-mode disable} choose what starts at boot, and
+\prog{fart-mode status} shows the units, \prog{radio0} and a short status of \prog{fartd}
+(section~\ref{tool:fart-mode}).
+
+Every command can be repeated without harm, and all of them except \prog{status} need root. The link mode, which
+connects the laptops of two stations, is started from the field UI or with \prog{fart-link on}
+(chapter~\ref{ch:linht-link-mode}). The two-unit field test and the PA test are started from the
+TEST screen. Each of them runs its own \prog{fartd} instead of \prog{fartd.service} and starts the
+normal station again at its end (chapter~\ref{ch:linht-field-test}).
+
+\section{Test traffic by hand}\label{sec:op-traffic}
+
+Outside the field test, the traffic generator of \prog{fartd} makes test traffic between two units.
+It sends MSDUs of the payload type TEST, each with a sequence number, a time stamp and a counter
+pattern, and \cmd{traffic} starts and stops it:
+
+\begin{code}
+fartctl traffic 0x0002,2,256,0,echo   # 2 MSDUs/s of 256 bytes to node 0x0002, echoed back
+fartctl traffic broadcast,2,256       # broadcast without ACK: the raw frame loss
+fartctl traffic 0x0002,0,1000         # saturated unicast: the goodput
+fartctl traffic off
+\end{code}
+
+The fourth value is the number of MSDUs, where 0 means without end. The same setting works in
+\key{test.traffic} of \file{fartd.ini} and with the option \opt{-T} of \prog{fartd}.
+\prog{fartctl} \cmd{test} shows the counters. The receiver counts \field{test.rx},
+\field{test.rx_lost} (gaps in the sequence numbers) and \field{test.rx_bytes}, and the sender
+counts \field{test.echo_rx} with the round trip time. \prog{fartctl} \cmd{mac} adds
+\field{mac.tx_retry} and \field{mac.tx_fail}. With unicast the retransmissions hide most frame
+losses, so a lost frame shows in \field{mac.tx_retry}, and an MSDU is lost only when the retry
+limit is hit. With broadcast nothing is repeated, so the frame loss is
+\field{test.rx_lost} / (\field{test.rx} + \field{test.rx_lost}). An MSDU that the MAC of the sender
+refused also counts as lost at the receiver, so keep the rate low except for a goodput test,
+because only then does the loss show the link and not the queue of the sender. Test traffic counts as local traffic for
+\key{safety.idle_tx_timeout_s}.
+
+\section{Logs}\label{sec:op-logs}
+
+The unit keeps four kinds of logs, each in its own place:
+
+\begin{itemize}
+\item The systemd journal has the log of \prog{fartd}, of the field UI and of the other services.
+  Read it with \prog{journalctl -b -u fartd} for the current boot. The stock image of the Rev C
+  keeps it in RAM, so it is lost at a reboot, and \prog{journalctl --list-boots} shows the boots
+  that it holds.
+\item The installer writes \file{/var/log/fart-install.log}, which is lost at a reboot, and a copy
+  of each run in \file{/opt/fart/log/install-STAMP.log}.
+\item The field logger opens a new session at each start of \prog{fart-field-log.service}, which
+  means at every boot and every \prog{fart-mode on}. The session directory is
+  \file{/var/lib/fart-field/STAMP-CALLSIGN/}, and \file{/var/lib/fart-field/current} points at
+  the active one.
+\item The field test writes its runs to \file{/var/lib/fart-ftest/} (chapter~\ref{ch:linht-field-test}).
+\end{itemize}
+
+A session of the field logger has these files:
+
+\begin{tabularx}{\linewidth}{P{30mm}L}
+\toprule
+\hd{File} & \hd{Content}\\
+\midrule
+\file{meta.json} & the session information, written once\\
+\file{samples.jsonl} & one sample every 5\,s: the state of \prog{fartd}, the GNSS, the battery and
+  the CPU temperature\\
+\file{frames.jsonl} & one record per frame sent or received, from the monitor of \prog{fartd}\\
+\file{events.jsonl} & the events of the field UI and of other programs: link on and off, marks,
+  settings\\
+\bottomrule
+\end{tabularx}
+
+The logger writes each line in one piece and syncs the files after each sample, so a power cut
+loses at most the last 5\,s. Nothing deletes old sessions, so copy them to a PC from time to time
+and remove them on the unit when the storage gets full. From the PC, over USB:
+
+\begin{code}
+scp -r root@10.17.x.17:/var/lib/fart-field/ ./linht-sessions/
+\end{code}
+
+\section{When something does not work}\label{sec:op-trouble}
+
+The following table lists the problems that the programs report, what to check and what to do.
+\prog{fartctl} \cmd{status} and the journal of \prog{fartd} are the first places to look.
+
+\begin{tabularx}{\linewidth}{P{34mm}P{38mm}L}
+\toprule
+\hd{Symptom} & \hd{Check} & \hd{Remedy}\\
+\midrule
+installer: first-boot set-up has not run & the unit is new & switch it on, wait until it rebooted
+  by itself, run the installer again\\
+installer: a test runs & a field test or PA test is active & stop it in the field UI, or use
+  \opt{--force}\\
+installer: libraries missing & the image is not the stock image & install the stock image of the
+  Rev C\\
+header shows \val{NO FARTD} & \prog{systemctl status fartd}, \prog{journalctl -b -u fartd} & fix
+  the line of \file{fartd.ini} that the log names, then \prog{systemctl restart fartd}. Delete
+  \file{radio.ini} to fall back to \file{fartd.ini}\\
+\prog{fartctl} gives no answer & \prog{fartd} does not run, or another socket & start it with
+  \prog{fart-mode on}\\
+no neighbours & \field{status.tx_enable} on both units, the same \field{status.rf_center_hz} and
+  \field{status.phy_profile} & switch the link on, set the same carrier and profile\\
+a station is not a neighbour & \prog{fartctl} \cmd{keys}, \field{stranger.why} & with
+  \val{unknown-key} under \val{require}: compare and confirm the key. With \val{denied}: \cmd{trust}
+  it again if that was a mistake\\
+\field{status.tx_inhibit_reason} \val{temp} & \field{status.cpu_temp_c} & let the unit cool down,
+  TX comes back 5\,\textdegree C below the limit\\
+\field{status.tx_inhibit_reason} \val{idle} & \key{safety.idle_tx_timeout_s} & send local traffic
+  or \cmd{tx on}, or set the key to 0\\
+a PA level is refused & \field{level.allowed}, the error text & open the PA lock, or raise
+  \key{txpower.pa_max_drive_db}\\
+\field{status.address_state} \val{conflict} & \field{status.address_conflict_with} & \prog{fartctl}
+  \cmd{address auto} or \cmd{address new}, or choose another fixed address\\
+the time is wrong & \prog{date -u}, the installer summary & wait for a GNSS fix outdoors, or set
+  it with \prog{date} and \prog{hwclock} (section~\ref{sec:first-clock})\\
+header stays \val{SEARCHING} & the frequency and the profile on both units, the aim & set the same
+  carrier and profile, aim again, try profile 1 and more TX power\\
+header stays \val{CONNECTING} & the SNR in the PEER view, the link at the other unit & use a
+  narrower profile or more power, switch the link on at the other unit\\
+\val{BUSY} in the header & the traffic on the link & send less or use a faster profile. Do not aim
+  again, because the tone follows the SNR and not the delay\\
+\val{no stations heard} on STA & the link of the other unit & switch the link on at both units, or aim
+  at the peer from HEAR\\
+the PTT acts only after it is released & the keypad driver check of the UI at its start &
+  \prog{systemctl restart fart-field-ui} with both buttons released, and use SET, Link until then\\
+\val{BAT--} in the header & \prog{systemctl status linht-chargerd} & \prog{systemctl start
+  linht-chargerd}\\
+GNSS line shows \val{--} & \prog{systemctl status linht-gnssd} & \prog{systemctl start
+  linht-gnssd}\\
+an update broke the station & \prog{journalctl -b -u fartd} & \opt{--rollback} with the
+  installer\\
+frames are lost although the SNR is good & \field{radio.overruns} and \field{radio.xruns} of
+  \prog{fartctl} \cmd{radio}, the CPU load & the station did not take the samples in time, so the
+  backend dropped them and went on with fresh ones, cutting the burst it was receiving. Close other
+  programs on the CPU or use a slower profile\\
+\bottomrule
+\end{tabularx}

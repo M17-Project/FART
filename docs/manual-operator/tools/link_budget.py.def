@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of link_budget.py in the manual and its man page (gen-reference.py). */
+TOOL("link_budget.py", 1, "link budget between two LinHT on 70 cm")
+SYNOPSIS("link_budget.py [--markdown] [--snr-at METRES] [--profile N]")
+P("@prog{link_budget.py} estimates the link budget between two LinHT on 70 cm with three path "
+    "loss models (free space, plane earth and ITU-R P.1411), and @prog{field-analyse.py} imports "
+    "it for its prediction. @opt{--markdown} prints the tables of @see{ch:link-budget} as "
+    "Markdown, @opt{--snr-at} prints the predicted Es/N0 at that distance for each model and TX "
+    "level, and @opt{--profile} chooses the profile for @opt{--snr-at} (default 1). It reads the "
+    "PER curves and the profile table that 'make phy-tables' writes to @file{build/tables/phy} of"
+    " the source tree, or the directory of the environment variable 'FART_PHY_DATA', so on a unit"
+    " it needs these files copied there first.")

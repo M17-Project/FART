@@ -1,0 +1,37 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against src/daemon/ctl_fields.def (status.tx_inhibit_reason, stranger.why),
+% src/daemon/config_keys.def ([busy]) and the tables "When something does not work" of the manual.
+\section{Troubleshooting}\label{gs:trouble}
+
+The table lists the problems of the radio link that newcomers meet most often. The first places to
+look are the head of the web UI, \prog{sudo fartctl status} and the journal of \prog{fartd}, which you
+read with \prog{journalctl -u fartd} or on the Log page. The problems of the Pi itself (the installer,
+the reboot after the overlay, the web UI, a hot CPU, a weak supply) are in the table of
+\mref{sec:rpi-trouble}.
+
+\begin{tabularx}{\linewidth}{@{}P{40mm}L@{}}
+\toprule
+\hd{Symptom} & \hd{What to check and do}\\
+\midrule
+\val{TX} stays \val{OFF} & The transmitter starts switched off. Switch it on with \val{TX ON} on the
+  Status page.\\
+\val{TX} shows \val{IDLE} or \val{SCAN} & \val{IDLE}: no
+  local traffic for \key{safety.idle_tx_timeout_s}. \val{SCAN}: the receiver looks at another
+  frequency.\\
+\val{HEARD} stays at 0 & Both stations need the same carrier and a profile of the same group, both
+  transmitters on and an antenna on both. Try profile 1 and check the antennas first.\\
+A station is heard but no ping comes back & The other station may keep yours out: look at
+  \val{Refused or unconfirmed} on its Stations page. With \val{known only} or on a closed hotspot,
+  the two operators have to confirm each other's key.\\
+\val{CHANNEL} shows \val{BUSY} & Something that is not \FART{} uses the frequency. Look at the
+  waterfall and move to another frequency on both stations.\\
+The SNR is high but frames are lost & The receiver is overloaded: lower the LNA gain or put the
+  stations farther apart. The waterfall shows \val{CLIP}.\\
+The link breaks with a faster profile & The SNR is too low for it. Go back to a slower profile, or
+  use the adaptive choice, which follows the SNR.\\
+\bottomrule
+\end{tabularx}
+\medskip
+
+When none of this helps, the table "When something does not work" in \mref{sec:op-trouble} has
+more rows, mostly for the LinHT, and the manual describes every field that \prog{fartctl} prints.

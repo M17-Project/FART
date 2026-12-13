@@ -1,0 +1,24 @@
+% ham-packet.sty: puts a figure of Mr. Nibble, the packet mascot drawn by packet/packet.py, at an absolute place
+% on the current page, over everything else and outside the layout, so it can stand in a margin or
+% between two panels without moving any text.
+%
+%   \packet[<width>]{<file>}{<x>}{<y>}    top left corner of the figure at x mm from the left edge of the
+%                                         paper and y mm from its top edge
+%   \packet*[<width>]{<file>}{<x>}{<y>}   bottom left corner at (x, y): the feet stand on the line y mm
+%                                         from the top (for sit and peek the edge line is the bottom)
+%
+% <width> is optional (for example 14mm). Without it the figure keeps the size packet.py drew it at, which
+% is the size it was designed for. x and y are plain numbers in millimetres. The figure goes onto the
+% page that is being built when the command is read, so put it in the text of that page.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ham-packet}[2026/11/23 the packet mascot at absolute positions]
+\RequirePackage{graphicx,eso-pic,xparse,etoolbox}
+\newcommand\ham@packetimg[2]{\ifblank{#1}{\includegraphics{#2}}{\includegraphics[width=#1]{#2}}}
+\NewDocumentCommand\packet{s O{} m m m}{%
+  \IfBooleanTF{#1}%
+    {\AddToShipoutPictureFG*{\put(\LenToUnit{#4mm},\LenToUnit{\dimexpr\paperheight-#5mm\relax}){%
+      \makebox(0,0)[lb]{\ham@packetimg{#2}{#3}}}}}%
+    {\AddToShipoutPictureFG*{\put(\LenToUnit{#4mm},\LenToUnit{\dimexpr\paperheight-#5mm\relax}){%
+      \makebox(0,0)[lt]{\ham@packetimg{#2}{#3}}}}}%
+  \ignorespaces}
+\endinput

@@ -1,0 +1,121 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% The sections of the FART programs are made from docs/manual-operator/tools/NAME.def, which describe
+% the option parsers and usage texts of tools/ and platform/; man and the two daemons are written here.
+\chapter{Programs on a station}\label{ch:tools}
+
+Besides \prog{fartd} the installers put a number of programs on a station. For each program this
+chapter gives the synopsis, what it is for, every option, the exit status and the files it uses.
+The programs that a LinHT operator uses every day come first, then the test and bench tools of the
+unit, and at the end the two daemons of the M17 Project that the installer brings along. The
+section of each \FART{} program is also its man page, so \val{man fart-mode} on the station shows
+the same text.
+
+The installer puts the \FART{} programs into \file{/opt/fart/bin} and the two daemons into
+\file{/usr/local/bin} (chapter~\ref{ch:linht-install}), with a link in \file{/usr/bin} for each
+program \prog{fart*} and for \prog{man}, so these are found in every shell. The table shows where each program is.
+
+\begin{tabularx}{\linewidth}{@{}P{38mm}P{44mm}L@{}}
+\toprule
+\hd{Program} & \hd{On a LinHT} & \hd{Section} \\
+\midrule
+\prog{fartctl} & \file{/opt/fart/bin} & \ref{tool:fartctl} \\
+\prog{fart-keygen} & \file{/opt/fart/bin} & \ref{tool:fart-keygen} \\
+\prog{fart-mode} & \file{/opt/fart/bin} & \ref{tool:fart-mode} \\
+\prog{fart-link} & \file{/opt/fart/bin} & \ref{tool:fart-link} \\
+\prog{fart-uplink} & \file{/opt/fart/bin} & \ref{tool:fart-uplink} \\
+\prog{fart-field-ui} & \file{/opt/fart/bin} & \ref{tool:fart-field-ui} \\
+\prog{fart-field-linkq} & \file{/opt/fart/bin} & \ref{tool:fart-field-linkq} \\
+\prog{field-log.py} & \file{/opt/fart/bin} & \ref{tool:field-log.py} \\
+\prog{field-analyse.py} & \file{/opt/fart/bin} & \ref{tool:field-analyse.py} \\
+\prog{link_budget.py} & \file{/opt/fart/bin} & \ref{tool:link_budget.py} \\
+\prog{fart-field-test} & \file{/opt/fart/bin} & \ref{tool:fart-field-test} \\
+\prog{fart-linht-ctl} & \file{/opt/fart/bin} & \ref{tool:fart-linht-ctl} \\
+\prog{fart-rpi-ctl} & \file{/opt/fart/bin} & \ref{tool:fart-rpi-ctl} \\
+\prog{fart-pa-test} & \file{/opt/fart/bin} & \ref{tool:fart-pa-test} \\
+\prog{fart-pa-safe} & \file{/opt/fart/bin} & \ref{tool:fart-pa-safe} \\
+\prog{fart-phytest} & \file{/opt/fart/bin} & \ref{tool:fart-phytest} \\
+\prog{fart-iq-decode} & \file{/opt/fart/bin} & \ref{tool:fart-iq-decode} \\
+\prog{fart-alsa-tat} & \file{/opt/fart/bin} & \ref{tool:fart-alsa-tat} \\
+\prog{man} & \file{/opt/fart/bin} & \ref{tool:man} \\
+\prog{linht-chargerd} & \file{/usr/bin} or \file{/usr/local/bin} & \ref{tool:linht-chargerd} \\
+\prog{linht-gnssd} & \file{/usr/bin} or \file{/usr/local/bin} & \ref{tool:linht-gnssd} \\
+\bottomrule
+\end{tabularx}
+
+\prog{fartd} itself is in \file{/opt/fart/bin} too, and chapter~\ref{ch:fartd} describes it. The
+programs for development, such as the simulators, the Wireshark dissector and the tools that run on
+a PC, are described in the README files of \file{tools/} and \file{platform/linht/} in the source
+tree.
+
+\input{\refdir tool-fart-keygen}
+\input{\refdir tool-fart-mode}
+\input{\refdir tool-fart-link}
+\input{\refdir tool-fart-uplink}
+\input{\refdir tool-fart-field-ui}
+\input{\refdir tool-fart-field-linkq}
+\input{\refdir tool-field-log.py}
+\input{\refdir tool-field-analyse.py}
+\input{\refdir tool-link_budget.py}
+\input{\refdir tool-fart-field-test}
+\input{\refdir tool-fart-linht-ctl}
+\input{\refdir tool-fart-rpi-ctl}
+\input{\refdir tool-fart-web}
+\input{\refdir tool-fart-pa-test}
+\input{\refdir tool-fart-pa-safe}
+\input{\refdir tool-fart-phytest}
+\input{\refdir tool-fart-iq-decode}
+\input{\refdir tool-fart-alsa-tat}
+\input{\refdir tool-fart-m33}
+
+\section{man}\label{tool:man}
+
+\begin{code}
+man fartctl
+man fart-mode
+man fartd.ini
+\end{code}
+
+The stock image of the LinHT has no program that shows man pages, so the installer brings
+\prog{man} of mandoc 1.14.6 (ISC licence), built from its release archive with a pinned checksum. It
+looks in \file{/opt/fart/share/man}, where the installer puts a page for every program of this
+chapter and for \prog{fartd}, and the page \val{fartd.ini(5)}, and in \file{/usr/share/man} and \file{/usr/local/share/man}
+of the image, so it needs no configuration file. The package also brings the index
+\file{mandoc.db} of the pages, without which \prog{man} warns before every page. Each page has the text of the section of its program
+in this manual, and the pages show the version of the package in their footer. \prog{man}
+shows a page with \prog{less} of the image, and \val{MANPAGER=cat} prints it without the pager.
+When the image itself has a \file{/usr/bin/man}, the installer keeps it and puts no link there, and
+\file{/opt/fart/bin/man} still shows the pages of \FART{}.
+
+\section{linht-chargerd}\label{tool:linht-chargerd}
+
+\prog{linht-chargerd} comes from the LinHT-utils of the M17 Project, and the installer builds it
+from a pinned commit and installs it as \file{/usr/local/bin/linht-chargerd} with
+\prog{linht-chargerd.service}, unless the image has its own in \file{/usr/bin}, as image v0.2.0
+does (chapter~\ref{ch:linht-install}). It owns the BQ25792 charger: it keeps the chip in host mode, reads
+its ADC once per second, and offers the battery data and quiet leases on the system D-Bus under the
+name \val{org.m17project.linht.Charger1}. No \FART{} program writes a charger register.
+\prog{fart-linht-ctl} requests a quiet lease while the radio is in use, which keeps charging
+disabled with the charger in HIZ, so that charging adds no noise to the receiver, and
+\prog{fart-link-quiet.service} requests one with \val{linht-chargerd quiet 0} for a link session. The
+field logger and the field UI read the battery data over D-Bus, while \prog{fart-pa-test} and
+\prog{fart-field-test} read them through \val{linht-chargerd status --json}. Its battery limits are
+in section~\ref{sec:op-charger}. Its configuration is
+\file{/etc/linht/chargerd.conf}, which the installer copies from the template of LinHT-utils and
+merges at an upgrade (chapter~\ref{ch:linht-files}).
+
+\section{linht-gnssd}\label{tool:linht-gnssd}
+
+\prog{linht-gnssd} also comes from the LinHT-utils of the M17 Project and is installed as
+\file{/usr/local/bin/linht-gnssd} with \prog{linht-gnssd.service} in the same way. Image v0.2.0 has
+it in \file{/usr/bin} but disabled, and the installer enables it. It owns the LG77L GNSS receiver
+on \file{/dev/ttyLP2} and offers the fix, the position, the satellites and the time on the system
+D-Bus under the name \val{org.m17project.linht.Gnss1}, and raw NMEA on the socket
+\file{/run/linht-gnssd/nmea.sock}. The field logger and the field UI read it there and never open
+the tty. At a stable 3D fix with at least 4 satellites it also steps the system clock and writes
+the battery-backed RTC, as the keys \val{system_clock} and \val{rtc} of \file{/etc/linht/gnssd.conf}
+say (chapter~\ref{ch:linht-files}). The daemon of LinHT-utils keeps the receiver in standby unless
+\val{gnss: enabled: true} is set in \file{/usr/share/linht/settings.yaml}, the settings of
+\prog{linht-menu}. The field UI, the field logger and the clock need the fix, so the installer
+sets the key \val{settings} of \file{gnssd.conf} empty, which keeps the receiver always on, also
+in the file of a \prog{linht-gnssd} that the image ships. The uninstall puts back the value from
+before.

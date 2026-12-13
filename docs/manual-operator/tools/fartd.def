@@ -1,0 +1,194 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The sections of chapter "The daemon fartd" that are also its man page fartd(8)
+   (gen-reference.py). The options come from src/daemon/fartd_opts.def. */
+TOOL("fartd", 8, "FART station daemon")
+P("@prog{fartd} is one FART station in one process: the radio backend, the PHY, the MAC and the "
+    "TUN interface 'radio0'. It reads its configuration at the start, runs until it gets a signal "
+    "or the command @cmd{quit}, and answers the commands of @prog{fartctl} on its control socket "
+    "while it runs.")
+SEC("Synopsis and options", "tool:fartd", "OPTIONS")
+P("@prog{fartd} takes options only, no other arguments:")
+SYNOPSIS("fartd [-c FILE] [options]")
+P("The configuration file comes first. @prog{fartd} then applies every option of the command "
+    "line to it in the order in which the options are given. An option therefore replaces the "
+    "value of the file, whatever its place on the command line. Most options are short forms of one key of "
+    "@file{fartd.ini}, and @opt{-o} 'SECTION.KEY=VALUE' sets any configuration key. The list "
+    "gives every option with its argument, what it does and the key that it sets. "
+    "@opt{--help-config} prints @see{ch:fartd-ini} as plain text.")
+OPTIONS(fartd)
+P("A key in @opt{-o} without a section is accepted when its name is in one section only, and a "
+    "name that several sections have needs the form 'SECTION.KEY'. At most 128 options that set "
+    "keys are taken, and one argument of @opt{-o} may have up to 255 characters.")
+P("The number that @opt{--profile} takes is the number of a PHY profile. @cmd{profiles} prints "
+    "the profiles of the running station, and @prog{fart-phytest} 'profiles' prints them without "
+    "a station (@see{tool:fart-phytest}).")
+SEC("Signals", "", "SIGNALS")
+P("@prog{fartd} reacts to these signals:")
+TABLE("Signal", "Effect", "30mm")
+ROW("'SIGINT', 'SIGTERM'",
+    "the station sends its LEAVE frames, switches the transmitter off and exits. It waits up to 3"
+    " s for the LEAVE frames and never longer than one burst after that")
+ROW("'SIGUSR1'",
+    "the counters of the MAC go to the log at level 'info', and the station runs on")
+ROW("'SIGPIPE'",
+    "ignored")
+P("The command @cmd{quit} stops the station in the same way as 'SIGTERM'. A control client that"
+    " waits for the delayed response to a radio command (@see{sec:fartd-late}) gets 'error: fartd"
+    " stops' when the station stops in the meantime.")
+SEC("Exit status", "", "EXIT STATUS")
+P("The exit status tells a script or systemd why @prog{fartd} ended:")
+TABLE("Status", "Meaning", "14mm")
+ROW("0",
+    "normal stop: a signal, @cmd{quit}, the end of @key{station.stop_after_s}, or @opt{--help}")
+ROW("1",
+    "the station could not start (radio, TUN interface, station key, control socket and the other"
+    " parts that @prog{fartd} opens at its start, each with a log line at level 'error'), or it "
+    "stopped on an error while it ran: the radio failed, 'poll()' failed, or a change of the PHY "
+    "profile could not be completed")
+ROW("2",
+    "a wrong option, an argument left over, or a configuration that does not load or does not "
+    "pass the checks of the configuration. The message goes to standard error and starts with "
+    "'fartd:'")
+P("On a LinHT the unit @prog{fartd.service} has 'Restart=on-failure', so systemd starts "
+    "@prog{fartd} again 5 s after an exit status other than 0 (@see{ch:linht-files}).")
+SEC("Files", "", "FILES")
+P("@prog{fartd} reads its configuration once at the start and writes a few small state files "
+    "while it runs. A relative path in any of these keys is relative to the working directory of "
+    "@prog{fartd}, which is @file{/run/fart} on a LinHT. The formats of the files on a LinHT are "
+    "in @see{ch:linht-files}.")
+SUB("Configuration", "")
+P("The configuration is an INI file of '[section]' lines and 'key = value' lines. A hash sign "
+    "(#) or a semicolon at the start of a line or after a space starts a comment. A line 'include"
+    " = PATH' loads another file at that point, so that the values of that file replace the "
+    "values above the line and the lines below replace its values. A relative 'PATH' is relative "
+    "to the directory of the including file, and the section of the including file stays as it "
+    "was after the line. With a minus sign in front ('include = -PATH') the file is optional and "
+    "a missing file is no error. A program that writes its own settings file needs this, for "
+    "example the radio menu of the field UI with @file{/etc/fart/radio.ini}. Files may "
+    "include each other up to four levels deep. An unknown key, a key with a dot in its name, a "
+    "line outside a section and a value out of range stop the start with the file name and the "
+    "line number.")
+SUB("Station key and known keys", "")
+P("With @key{auth.sign} '= yes' the station signs its control frames with an Ed25519 key, the "
+    "secret key in the file of @key{auth.key}. When that key is empty, the file is "
+    "@file{fartd-NAME.key} in the working directory, where NAME is @key{station.name}. A missing "
+    "key file is made at the start of @prog{fartd}: 32 bytes of secret key with mode 0600 and "
+    "next to it @file{KEYFILE.pub} with the public line 'CALLSIGN PUBKEY'. The log line at level "
+    "'info' names the file and the fingerprint of the key. @prog{fartd} refuses to load a secret "
+    "key file that the group or others may read, and the message tells you to run 'chmod 600'.")
+P("With @key{auth.mode} other than 'off' the keys of the other stations are in the file of "
+    "@key{auth.known_keys}, by default @file{fartd-NAME.known_keys} in the working directory. A "
+    "missing file counts as an empty one. @prog{fartd} writes this file itself: a key that it "
+    "hears on the air goes in with the mark 'heard', and @cmd{trust}, @cmd{deny} and @cmd{forget}"
+    " change one line. After each change the file is read again, so what runs is always what the "
+    "file says, and @cmd{keys reload} reads it again after you have edited it by hand.")
+P("A callsign has one verified key, and @prog{fartd} refuses a file with two. A verified "
+    "station is pinned to its callsign, its key and its node address, and a frame that breaks the"
+    " pin is dropped, logged as a warning and counted in the 'auth_pin' fields of @cmd{auth}. A "
+    "key that leaves the file, gets the mark 'deny' or loses the mark 'hotspot' ends its pins at "
+    "once: its neighbour entry and its lease end, and a client of a hotspot with that key scans "
+    "again. The rules and the steps for a station with a new key are in @see{sec:first-pin}.")
+SUB("State files", "")
+P("Three keys name files in which @prog{fartd} keeps a choice over a restart. Each of them is "
+    "empty by default, and then nothing is stored:")
+TABLE("Key", "What the file holds", "36mm")
+ROW("@key{station.address_file}",
+    "an automatic node address that moved after a conflict or after @cmd{address new}, with the "
+    "callsign it belongs to. The file is removed when the address is the one of the callsign "
+    "again, and an address stored for another callsign is not used")
+ROW("@key{txpower.level_file}",
+    "the TX level that the operator chose last with @cmd{txpower}, for @key{txpower.index} '= "
+    "last'. A start, a calibration or a limit of the configuration never writes it")
+ROW("@key{auth.state_file}",
+    "the counters of the signed control frames, so that a restart does not accept a recorded "
+    "frame again. It is written every 60 s and at the stop")
+P("The files are written through a temporary file and a rename, so a power cut leaves the old "
+    "file or the new one.")
+SUB("Control socket", "")
+P("The control socket is a Unix socket at the path of @key{control.socket}. When that key is "
+    "empty, the path is @file{fartd-NAME.ctl} in the working directory, and 'none' means no "
+    "socket. An old socket file at the path is removed at the start, and the socket is removed "
+    "again at the stop. On a LinHT the path is @file{/run/fart/fartd.ctl}, which is also the "
+    "first place where @prog{fartctl} looks (@see{tool:fartctl}).")
+SEC("Radio backends", "", "RADIO BACKENDS")
+P("@key{radio.backend} selects the backend, which moves the I/Q samples between the station and"
+    " the radio. The backend carries samples only, and the RF path (the T/R switch, the "
+    "synthesizer, the gains and the PA) belongs to the RF path helper of the next section. These "
+    "backends exist:")
+TABLE("Backend", "What it does", "22mm")
+ROW("'virtual'",
+    "the default. The station joins the simulated medium of @prog{fart-channeld} over the socket "
+    "of @key{radio.medium}. A station whose profile runs at a lower sample rate than the medium "
+    "decimates the medium by 2, 4 or 8, and a profile whose rate does not fit stops the start with"
+    " a message. This backend needs no hardware and is always built")
+ROW("'virtual-split'",
+    "the simulated medium with the front end of the receiver and the last stage of the "
+    "transmitter in a second process, the command of @key{radio.fe_cmd}. That process sends "
+    "@prog{fartd} its events, block powers and spectrum rows instead of the samples. It tests a split "
+    "station without hardware and is always built")
+ROW("'alsa'",
+    "full-duplex I/Q streams of an SX1255 on one I2S interface, through the PCM devices of "
+    "@key{radio.rx_device} and @key{radio.tx_device}. Both streams run all the time, so a T/R "
+    "turnaround only switches the RF path and loses no sample. It is the backend of the Raspberry"
+    " Pi with the SX1255 HAT and is built when the ALSA library is found")
+ROW("'linht-hwd'",
+    "the LinHT with the A55 alone, the backend of its @file{fartd.ini}: the samples come through "
+    "ALSA as with 'alsa', and the whole receiver and transmitter run in @prog{fartd}. When another"
+    " program holds the PCM devices, the start fails with the hint to stop "
+    "@prog{linht-zmq-proxy}")
+ROW("'linht-m33'",
+    "the LinHT with the front end of the receiver and the last stage of the transmitter on the "
+    "Cortex-M33 and its NPU. They pass their records to @prog{fartd} through a shared memory "
+    "region. The networks of the NPU come from @key{radio.npu_dir}. Without the firmware on the "
+    "M33 @prog{fartd} stops with the reason in the log and never falls back to 'linht-hwd'")
+P("The two backends of the LinHT are built with its platform, 'linht-hwd' only when the ALSA "
+    "library is found. One line of @file{fartd.ini} and a restart choose between them, because "
+    "'fart-mode radio-owner' gives the audio interface SAI1 to the backend that the line names "
+    "(@see{tool:fart-mode}). A backend name that is unknown, or not built into this binary, "
+    "stops the start with an error that says 'not built into this fartd' and lists the backends "
+    "that it has.")
+SEC("RF path helper", "sec:fartd-helper", "RF PATH HELPER")
+P("The backends 'alsa', 'linht-hwd' and 'linht-m33' key the transmitter only through a helper "
+    "program, which @prog{fartd} "
+    "starts with the command of @key{radio.ctl_cmd} through @file{/bin/sh -c}. Without "
+    "@key{radio.ctl_cmd} the station receives only, and the log says 'radio: no ctl_cmd, the "
+    "transmitter is never keyed'. In the command %f is replaced by the LO frequency in Hz, which "
+    "is @key{radio.center_hz} plus @key{radio.freq_corr_hz} minus @key{phy.low_if_hz}. %b is "
+    "replaced by the width that the signal of the profile occupies around the LO, in Hz (its "
+    "99 % bandwidth plus twice the low IF). With @key{txpower.pa_allow} '= yes' @prog{fartd} adds '--pa-allow "
+    "--pa-max-drive DB' to the command, where DB is @key{txpower.pa_max_drive_db}, and only then "
+    "may the helper switch on a PA.")
+P("The helper answers 'ready' within 5 s when the radio is set up, or the start fails. After "
+    "that @prog{fartd} sends it one request per line ('tx', 'rx', the TX level, the attenuators, "
+    "a new carrier and so on), and every answer must come within 500 ms. The helper must go to "
+    "receive state when its input closes, so a @prog{fartd} that dies in any way leaves the "
+    "transmitter off. On a LinHT the helper is @prog{fart-linht-ctl} (@see{tool:fart-linht-ctl})."
+    " The full request list is in @file{platform/README.md} of the source tree, for those who "
+    "port FART to another board.")
+SEC("Control socket protocol", "sec:fartd-protocol", "CONTROL SOCKET PROTOCOL")
+P("The control socket is a Unix socket of the type 'SOCK_SEQPACKET', so the boundaries of the "
+    "messages stay. A client sends one command per datagram, as the words of a command line "
+    "separated by spaces, and gets one response per datagram. @prog{fartctl} is such a client, "
+    "and a script can be one as well. A command has at most 511 bytes and a response at most 64 "
+    "KiB, and @prog{fartd} serves up to 8 clients at a time and closes a further connection at "
+    "once.")
+P("The response starts with the line 'ok' or with 'error: ' and the reason. After 'ok' come the"
+    " data lines, which are made for programs and are of two kinds:")
+CODE("status.callsign=N0CALL")
+CODE("neighbour addr=0x2b6a callsign=N1CALL ipv4=10.73.43.106/16 last_heard_s=0.84 ...")
+P("A line 'section.key=value' is one value. A line that starts with a name and a space is one "
+    "row of a table with 'key=value' columns, for example one neighbour or one route. "
+    "@prog{fartctl} prints the same lines as a text table by default, unchanged with @opt{--raw} "
+    "or as one JSON object with @opt{--json}. The meaning of every section, key and column is in "
+    "@see{ch:fields}. A command that is not known gets @val{error: unknown command 'WORD', try "
+    "help}.")
+SUB("Commands that respond late", "sec:fartd-late")
+P("A command that changes the radio cannot be done while a burst is on the air, because the RF "
+    "path helper is then in transmit state. @cmd{txpower}, @cmd{txdc}, @cmd{atten}, @cmd{rxgain} "
+    "and @cmd{freq} that meet a burst therefore wait in @prog{fartd} for its end, and the change "
+    "is made between two bursts. The client gets its response at that moment with the state that"
+    " was applied. When the station did not stop transmitting for 1 s, the response is 'error: "
+    "transmitting for more than 1000 ms, not applied'. @cmd{profile N} responds when the change of the profile "
+    "is done, which takes longer when the sample rate changes too. A client that waits for such a"
+    " response must not send another command on the same connection before the response comes. "
+    "A script therefore needs no retry loop, and other clients are served in the meantime.")

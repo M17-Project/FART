@@ -1,0 +1,54 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against platform/rpi-sx1255/configs/fartd.ini (carrier, profile, tx_enable, ipv4 auto),
+% src/mac/addr.c (the node address of a callsign: N1CALL gives 0x2B6A), src/daemon/ctl_cmds.def
+% (resolve, neighbours, tx) and tools/web/static/index.html (TX ON, Stations, Tests).
+\section{The first link}\label{gs:first-link}
+
+Two stations hear each other only when they use the same carrier and the same group of profiles
+(section~\ref{gs:profiles}). A new installation starts on the carrier 438.100\,MHz with profile 1, the GMSK profile of the 25\,kHz class that
+decodes the weakest signals and fits a 25\,kHz channel, so two fresh stations match. Check first
+that your licence and the band plan of your country allow a digital mode of this bandwidth on this
+frequency, and if not, set another carrier on both stations in the Settings page of the web UI
+(section~\ref{gs:web}).
+
+\begin{warning}
+Transmit only with your licence and your own callsign, and only with an antenna or a dummy load on
+the TX connector of the HAT. Listen on the frequency before you transmit for the first time.
+\end{warning}
+
+In the steps below the two stations are N0CALL and N1CALL. Do the same on the second station, with
+its own callsign:
+
+\begin{enumerate}
+\item Look at the state \val{CHANNEL} in the head of the web UI. \val{CLEAR} means that the station
+  hears no foreign signal on the channel, and \val{BUSY} means that something that is not \FART{}
+  uses it, in which case choose another frequency (the Waterfall page shows the band around the
+  carrier).
+\item Switch the transmitter on with \val{TX ON} on the Status page. The station now sends a HELLO
+  frame with its callsign every 10\,s.
+\item Wait a few seconds. When the other station transmits too, it appears in the list
+  \val{HEARD} of the Status page and on the Stations page, with its signal level (RSSI) and its
+  signal-to-noise ratio (SNR, in dB). The SNR tells you how much room the link has for a faster
+  profile, which chapter~\ref{gs:reliable} explains.
+\item Ping the other station over the radio. Every station has an IPv4 address that follows from
+  its callsign, and \prog{fartctl resolve} tells you which one. On N0CALL:
+\begin{code}
+sudo fartctl resolve N1CALL
+ping -c 5 10.73.43.106
+\end{code}
+  The callsign N1CALL gives the address 10.73.43.106 (section~\ref{gs:what} explains how), and
+  the Tests page of the web UI has the same ping as a button.
+\end{enumerate}
+
+\webshot{web-stations.png}{\linewidth}{The Stations page: the neighbours with their signal, the
+profile in use in each direction and the state of their key (a plus sign for a confirmed key, a
+question mark for a key that was heard but not confirmed). The values are invented.}
+
+A ping over the radio takes much longer than on a cable, because every packet waits for its turn
+on the channel and the other station acknowledges it before the answer can go back
+(chapter~\ref{gs:mac}). \prog{ssh}, \prog{scp} and a chat over UDP work in the same
+way as the ping, because \file{radio0} is an ordinary network interface.
+
+Switch the transmitter off with \val{TX OFF} when you leave the station. It then only listens, and
+the setting \val{TX at start} of the Settings page (off by default) decides whether the transmitter
+is on after the next start of \prog{fartd}. \details{sec:rpi-web}

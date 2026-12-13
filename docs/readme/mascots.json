@@ -1,0 +1,4 @@
+[
+ {"name": "banner", "pose": "wave", "facing": "left", "scale": 2.3},
+ {"name": "ping", "pose": "walk1", "facing": "right", "scale": 0.62, "say": "Long way for a ping.", "wrap": 22}
+]

@@ -1,0 +1,23 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% fartd.ini: made from src/daemon/config_keys.def and profile_keys.def (parser: src/daemon/config.c,
+% profile.c).
+\chapter{The configuration file fartd.ini}\label{ch:fartd-ini}
+
+\prog{fartd} reads its configuration from the file that the option \opt{--config} names, which is
+\file{/etc/fart/fartd.ini} on an installed station. The file consists of sections in square brackets
+and lines of the form \val{key = value}. A comment starts with \texttt{\#} or \texttt{;} at the start of a
+line or after white space. Every key has a default, so a file needs only the keys that differ. When
+\prog{fartd} reads a key that it does not know, it stops with an error that names the file and the
+line.
+
+Each key below is shown with its type, its allowed values, its unit and its default. On the command
+line of \prog{fartd} the option \opt{-o} sets any key in the form \val{section.key=value}, and
+\opt{--help-config} prints this chapter as plain text.
+
+\section{Including a file}
+
+\input{\refdir ref-config}
+
+\section{Sections \fmcode{[profile N]}}\label{ini:profile}
+
+\input{\refdir ref-profile}

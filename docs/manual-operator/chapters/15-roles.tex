@@ -1,0 +1,461 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes the roles of src/daemon and src/mac/mac.c (peer, client, hotspot, choice of the network, LEAVE), their set-up on a LinHT (role-client.ini, role-hotspot.ini, fart-mode role-apply), src/daemon/uplink.c, src/daemon/ipfwd.c, the keys [uplink], [lan] ipv4, [lan] ula_subnet and [net] netfilter_cmd, tools/uplink/fart-uplink, platform/generic/ (fartd@.service, examples/rru2, examples/dhcpcd).
+\chapter{Roles, hotspot and router}\label{ch:roles}
+
+A station is a peer, a client or a hotspot. This chapter describes how you choose the role on a
+LinHT, what the roles mean for the rules of the band, how \prog{fartd}
+handles each role on the air, and how a hotspot on a Linux router forwards the traffic of its
+clients to another network. The rows of the field UI for the roles are described in
+section~\ref{sec:ui-roles}.
+
+\section{Choosing the role on a LinHT}\label{sec:op-roles}
+
+A unit is a peer after the installation, and SET, \val{Role} of the field UI makes it a client or a
+hotspot (section~\ref{sec:ui-roles}). The UI writes the role into
+\file{/etc/fart/role.ini}, which the last line of \file{fartd.ini} includes, and for a client or a
+hotspot that file includes \file{role-client.ini} or \file{role-hotspot.ini} of the installer
+(section~\ref{sec:files-roles}). Then the UI runs \prog{fart-mode role-apply}, which does three
+things:
+
+\begin{enumerate}
+\item It writes the drop-in of the USB network for the role (\prog{fart-link} \val{usb-setup}), which
+  gives a hotspot with its uplink on \file{usb0} the default route through the laptop
+  (section~\ref{sec:link-roles}).
+\item It reloads systemd-networkd (\val{networkctl reload}).
+\item It restarts \prog{fartd.service} without waiting for it.
+\end{enumerate}
+
+The UI waits up to 30\,s for a new \prog{fartd} with the new role. When none comes, it puts the old
+\file{role.ini} back and runs the command again, so a role that \prog{fartd} refuses never leaves the
+unit without a station. Without the UI, as root over ssh, you edit \file{/etc/fart/role.ini} in the
+same form and run \prog{fart-mode role-apply} yourself.
+
+The files of the installer give the two roles these defaults:
+
+\begin{tabularx}{\linewidth}{@{}P{16mm}L@{}}
+\toprule
+\hd{Role} & \hd{Defaults} \\
+\midrule
+hotspot & A closed network named after the callsign, which only stations with a confirmed key can
+  join. \file{radio0} is 10.73.0.1/24 and the clients get 10.73.0.10 to 10.73.0.99. It stays
+  silent until a client probes, relays between clients that do not hear each other, and has the
+  laptop on USB as its uplink, routed.\\
+client & Joins any network it hears, the one with a confirmed key first, and asks for an IPv4
+  address and an IPv6 prefix. The IPv4 default route of the unit goes through the hotspot, and the
+  laptop on USB is behind the address of the client.\\
+\bottomrule
+\end{tabularx}
+
+\section{Roles and the law}\label{sec:op-roles-law}
+
+The rules of the band bind the operator, and three points of the rules on the air
+(section~\ref{sec:op-on-air}) touch the roles:
+
+\begin{itemize}
+\item Identification. \prog{fartd} refuses the roles client and hotspot without a callsign. A silent hotspot sends nothing until a
+  client probes, and with \val{silent-id} it sends an identification BEACON at least every 600\,s.
+\item Encryption. A hotspot with an uplink carries the traffic of the applications of its
+  clients, and that traffic is often encrypted (TLS, SSH). \prog{fartd} forwards and never filters,
+  so whether and where such traffic may go is a decision of the operator, made with the firewall of
+  Linux on the hotspot (section~\ref{sec:router-firewall}).
+\item Third parties and unattended operation. The hotspot is closed by default (\key{hotspot.open}
+  \val{no}), so only stations whose key the operator confirmed join the network, and an open
+  hotspot lets in any station with a callsign. Joining is all that a closed hotspot controls,
+  because data frames are not signed (section~\ref{sec:key-limits}). A connection from the uplink to a client makes the hotspot
+  transmit, so a hotspot whose uplink reaches the internet needs a firewall that keeps such
+  connections out. The LinHT does not switch its link on after a start, so a hotspot on a LinHT
+  transmits only after its operator switched the link on.
+\end{itemize}
+
+\section{How the roles work}\label{sec:fartd-roles}
+
+A station has one of three roles, set by \key{station.role}. A peer finds its neighbours by their
+HELLO frames and exchanges data with the other peers. A hotspot sends BEACON frames, answers the
+JOIN of a client with ACCEPT (addresses and a lease) or REJECT, and exchanges data with its clients.
+A client chooses a network, joins its hotspot and exchanges data with the hotspot and with the other
+clients. The role that another station announces is read from its last HELLO or BEACON, and
+\field{neighbour.role} shows it: a BEACON means a hotspot, the capability CLIENT a client, and a
+station with neither is a peer.
+
+The stations with which a station exchanges data are its partners (\field{neighbour.partner}). The
+MAC drops DATA, RTS and BLOCK\_ACK\_REQ of any other station without an answer
+(\field{mac.rx_not_partner}), and it refuses an IP datagram for a known station that is not a
+partner (\field{mac.tx_not_partner}), so the datagram never goes on the air. Addresses that a
+hotspot gives out are valid only inside its network, and a closed hotspot would close nothing if a
+station that it refused could talk to its clients directly. That is why the rule is the same in every
+role:
+
+\begin{itemize}
+\item The partners of a peer are the other peers. A peer also sends to a station that it has not
+  heard, as for an entry of \key{net.peer} on a link without HELLO frames.
+\item The partners of a hotspot are its clients with a running lease.
+\item The partners of a client with a lease are its hotspot and the stations that announce the role
+  client. A client without a lease has no partner.
+\end{itemize}
+
+With \key{auth.mode} = \val{require} a peer or a client takes as a partner only a station whose key
+is verified. The channel access does not depend on the role: every station obeys the duration field
+of every frame and watches the node addresses of all stations for conflicts, and a station that is
+not a partner stays in the neighbour table. With \key{mac.relay} = \val{auto} a client sends
+directly only to a partner and everything else through its hotspot, which relays only to its own
+clients. A silent hotspot is not woken by the HELLO of a peer, only by the probe of a client.
+
+\subsection{Choice of the network}
+
+A client joins the network that \key{client.network} names, as the hotspot sends it in its BEACON,
+or with \val{any} the best network it hears. When it scans and hears a hotspot that fits, it collects
+BEACON frames for 1.5\,s more, because every hotspot in range answers its probe within 1\,s. Then
+it joins the best one: a hotspot whose key is verified with the mark \val{hotspot} first, then one
+that offers everything of \key{client.request}, then the one with the higher SNR. A network that
+sent REJECT for another reason than an old challenge is skipped for 60\,s, so the client tries the
+next one. An associated client does not roam: it stays with its hotspot until it loses the lease.
+
+The command \cmd{networks} lists the networks heard, with the flags CLOSED and UPLINK, what they
+offer and the state of their key. The command \cmd{network} with a name or with \val{any} changes
+the choice until the next start. When the hotspot of the client is not of the new network, the client
+leaves it with its LEAVE frames (section~\ref{sec:fartd-leave}), scans again and joins the new
+network after the last LEAVE frame. With the transmitter off no frame goes out, and the lease on the
+old hotspot runs out.
+
+\subsection{Leaving the hotspot}\label{sec:fartd-leave}
+
+A hotspot keeps a client until its lease runs out, unless the client tells it that it leaves. A
+client therefore sends a LEAVE frame when it stops, when it changes the network, and when the
+operator switches its transmitter off with \cmd{tx off}, which is what the field UI of the LinHT
+does at link off. A LEAVE has no ACK, so the client sends it three times, each copy after its own
+random backoff, and the hotspot ends the lease at the first copy that it hears
+(\field{mac.lease_expired} stays as it was).
+
+At \cmd{tx off} the command answers at once and \field{status.tx_enable} is 0 from then on. The
+client ends its association, drops the datagrams that wait in its queues and sends the LEAVE frames
+ahead of everything else. While they are on their way \field{status.tx_leaving} is 1, the
+transmitter sends these frames and nothing else, and the receiver and the radio stay in use. After
+the last copy the transmitter goes off, which on a clean simulated channel with the timing of the
+LinHT took 0.1\,s at profile 8 and 0.3\,s at profile 1. When the channel does not let the copies
+out, a time limit switches the transmitter off anyway. The limit is the longest exchange of another
+station that can be on the air at \cmd{tx off}, plus each of the three copies with DIFS, its largest
+backoff and its airtime, and never more than the 3\,s of a stop. With the timing of the LinHT it
+comes to about 1.4\,s at profile 8 and 1.7\,s at profile 1.
+The log names the time (\val{transmitter off: LEAVE to the hotspot first, at most 1718 ms}) and the
+result, and \field{safety.leave_sent} and \field{safety.leave_cut} count both outcomes. A \cmd{tx on}
+before the last copy gives up the remaining copies, so that a late copy cannot end the next
+association. A peer and a hotspot have no lease to end and switch the transmitter off at once.
+
+\subsection{Hotspot}
+
+A hotspot is a closed network by default: with \key{hotspot.open} = \val{no} it runs the policy
+\val{require} whatever \key{auth.mode} says, and only a station whose key is verified in its
+known-keys file can join. With \key{hotspot.open} = \val{yes}, \key{auth.mode} decides what the
+hotspot checks, and \val{require} is then an error of the configuration.
+
+A hotspot keeps its node address, because its clients know it by this address. With
+\key{station.address} = \val{auto} it takes the address of its callsign and does not read
+\key{station.address_file}. The file stays as it is, so a unit that goes back to the role peer has
+the address it had before.
+
+\key{hotspot.dns} gives the clients up to three IPv4 and two IPv6 DNS servers in the ACCEPT, and
+\val{self} is the IPv4 address of the hotspot on the radio link. \prog{fartd} has no resolver of its
+own, and a client shows the servers in \field{assoc.dns} and \field{assoc.dns6} without changing the
+resolver of its system, because every system configures it in another way. With systemd-resolved
+the servers can be set for the radio interface, for example:
+
+\begin{verbatim}
+resolvectl dns radio0 $(fartctl --raw assoc | sed -n 's/^assoc.dns=//p' | tr , ' ')
+\end{verbatim}
+
+\section{The router}\label{sec:router}
+
+A hotspot is most useful when its clients reach more than the hotspot itself: the Ethernet of a
+club station, the HAMNET, or the internet through the USB network of a laptop. The following
+sections describe how \prog{fartd} forwards the IP datagrams of the clients of a hotspot to such a network
+(the uplink), how a client gives the laptop behind it IPv4 through a NAT, and how one Linux host
+runs several instances of \prog{fartd}, for example a router with a backhaul radio and a hotspot
+radio. The test \file{scripts/sim-uplink.sh} runs these set-ups in network namespaces on one Linux
+host, without radios. The LinHT sets the same keys from its field UI
+(chapter~\ref{ch:linht-field-ui}).
+
+\prog{fartd} forwards and translates addresses, and apart from the source addresses of the clients
+(below) it never filters. Which traffic may go between the radio link and the uplink is the
+decision of the administrator of the host, who sets it in the firewall of the host like for any
+other router (section~\ref{sec:router-firewall}).
+
+\section{The uplink of a hotspot}\label{sec:router-uplink}
+
+The uplink is set in the section \val{[uplink]}, by the keys \key{uplink.interface},
+\key{uplink.ipv4}, \key{uplink.ipv6} and \key{uplink.forward}, and only a hotspot may have one. A hotspot with the radio link 10.73.0.0/24 and its Ethernet as the uplink has
+these lines:
+
+\begin{code}
+[uplink]
+interface = eth0      # or auto: the interface of the IPv4 default route
+ipv4 = routed         # or nat
+ipv6 = off            # or routed, for an ipv6_pool that eth0 routes here
+\end{code}
+
+With \val{routed} the datagrams of the clients keep their addresses, so the network behind
+\file{eth0} must route the subnet of \key{net.ipv4} back through the hotspot, as the AMPRNet and the
+HAMNET do for the networks of their stations. This needs a subnet that was assigned to your hotspot
+there, in place of 10.73.0.0/24, which every hotspot has by default. With \val{nat} the hotspot sends the datagrams of its
+clients from its own address on \file{eth0}, which works with any home router or with the shared
+connection of a laptop, but nobody outside can open a connection to a client. The hotspot takes
+from a client only datagrams with an address of that client as the source: the address that it
+gave to the client or that the client announces in the subnet of the radio link, and for IPv6 the
+prefix that it gave to it. A
+client with \key{lan.ipv4} \val{nat} (section~\ref{sec:router-lan-nat}) sends from its own address
+and needs nothing more. A client that routes a network of its own needs two things at the
+hotspot. The static entry for that network in \file{fartd.ini} lets its datagrams in and tells
+\prog{fartd} the node for the answers. The route of the kernel into \file{radio0} sends the answers
+there and not to the default route of the uplink, because the entry alone puts no route into the
+kernel:
+
+\begin{code}
+[net]
+peer = 192.168.77.0/24 0x0003
+\end{code}
+
+\begin{code}
+ip route replace 192.168.77.0/24 dev radio0
+\end{code}
+
+The route goes, as \file{routes.sh} of the example in section~\ref{sec:router-two-radios}, into
+\val{ExecStartPost} of the unit \val{fartd@NAME} or into the network configuration of the host.
+\file{radio0} exists only while \prog{fartd} runs, so the route ends with it.
+
+The entry names the node address of the client, so that client needs a fixed
+\key{station.address}, because with \val{auto} it moves to another address after a conflict. A
+static entry stays when the client leaves or is not heard for a while, and its network passes
+again when it comes back. A route of \cmd{route} \val{add} does not do for this: \prog{fartd}
+removes it when its station is gone, and nothing puts it back. The entry binds the network to a
+node address and not to a key. At an open hotspot another station that joins on that node address
+while the client is away may therefore send from that network. Without the entry \prog{fartd} drops the datagrams of that network and counts them in
+\field{net.drop_src}, so no source address that the hotspot does not know reaches the uplink. With
+\val{nat} only the datagrams from the subnet of \key{net.ipv4} get the address of the hotspot, and
+those of a routed client network leave with their own source. IPv6 has no NAT in
+\prog{fartd}: \val{routed} forwards the prefixes of \key{hotspot.ipv6_pool}, which makes sense only
+for a pool that the uplink routes to this station, for example one delegated by DHCPv6-PD
+(section~\ref{sec:router-pd}). An uplink that is also \key{lan.interface} needs \key{uplink.ipv6}
+\val{off}, because \prog{fartd} is then already the IPv6 router of that network.
+
+\prog{fartd} starts the uplink when the interface exists and is up, and it waits for an interface
+that is not there yet without stopping the station. For \val{nat} it first runs the program of
+\key{net.netfilter_cmd} with the word \val{start}, and it switches the forwarding of the kernel on
+only after that program has ended with exit status 0. At the end, or when the interface goes away,
+it goes the other way round: forwarding off, then the program with \val{stop}. The station thus
+never forwards without its NAT. The program runs beside the station loop and \prog{fartd} never
+waits for it. A program that takes longer than 10\,s is killed, and a failed start is tried again
+after 30\,s. Exit status 3 means that the host has no \prog{nft} or no nf\_tables in its kernel,
+and \prog{fartd} logs it once as an error of the configuration. A hotspot that forwards sets the
+flag UPLINK in its BEACON, so the clients see that it has an uplink before they join.
+
+The forwarding of the kernel is a setting of each interface for IPv4: the kernel forwards a
+datagram when the interface on which it came in has forwarding on. \prog{fartd} therefore sets
+\file{net.ipv4.conf.radio0.forwarding} and the same setting of the uplink to 1 and leaves the
+global \file{net.ipv4.ip_forward} as it is. The test \file{scripts/sim-uplink.sh} runs with
+\file{ip_forward} 0 and shows that this is enough. IPv6 has only the global switch
+\file{net.ipv6.conf.all.forwarding}. With IPv6 forwarding on, the kernel ignores the router
+advertisements of an interface that has \file{accept_ra} 1, so \prog{fartd} sets it to 2 on the
+uplink, and an uplink that takes its address by SLAAC keeps it. Every setting is read first, and at
+the end \prog{fartd} puts back only what it changed, so a value that the system set stays. With
+\key{uplink.forward} \val{no}, \prog{fartd} changes no setting of the kernel at all, for a router
+that sets its forwarding itself.
+
+The command \cmd{uplink} shows what the station does now:
+
+\begin{code}
+$ fartctl uplink
+uplink.state=up
+uplink.state_s=312
+uplink.interface=eth0
+uplink.inner=radio0
+uplink.ipv4=nat
+uplink.ipv6=off
+uplink.cmd_runs=1
+uplink.cmd_fails=0
+uplink.cmd_status=0
+\end{code}
+
+\field{uplink.state} is \val{waiting} while an interface is missing or down, \val{starting} while
+the program runs, \val{up} while the station forwards and \val{failed} until the next try, and
+\field{status.uplink} carries the same word. When it stays \val{failed}, \field{uplink.cmd_status}
+and the log of \prog{fartd}, which also holds the output of the program, say why.
+
+
+\section{A laptop behind a client}\label{sec:router-lan-nat}
+
+A client gets one IPv4 address from its hotspot. The hosts of its wired network, typically the
+laptop on its USB network, reach the radio link behind that address with \key{lan.ipv4} \val{nat}:
+
+\begin{code}
+[lan]
+interface = usb0
+ipv4 = nat
+\end{code}
+
+The NAT goes on when the client has an address from its hotspot and off when it loses it, by the
+same program and in the same order as on a hotspot, with the wired network inside and
+\file{radio0} outside. \prog{fartd} does not give the laptop its IPv4 address and its default route,
+which come from the DHCP server of the host (on the LinHT the USB network has one). For IPv6 the
+client is the router of the wired network anyway, with the prefix that the hotspot delegated
+(\key{lan.prefix}).
+
+
+\section{fart-uplink and the firewall}\label{sec:router-firewall}
+
+The default \key{net.netfilter_cmd} is \prog{fart-uplink} (section~\ref{tool:fart-uplink}), a shell
+script over \prog{nft}. It keeps the NAT of a station in one table \val{inet fart_NAME}, where NAME
+is \key{station.name}, with one chain in the NAT hook \val{postrouting} that holds one
+\val{masquerade} rule. For the hotspot of the example above the table is this:
+
+\begin{code}
+table inet fart_H {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "eth0" ip saddr 10.73.0.0/24 masquerade
+    }
+}
+\end{code}
+
+Every start replaces the table in one transaction of \prog{nft}, so a second start never doubles
+the rule, and \val{stop} without a table is no error. The table touches neither IPv6 nor the input
+of the host, and each instance of \prog{fartd} has its own table. When \prog{fartd} is killed, its
+table stays until the next start, or until \val{fart-uplink stop} with \val{FART_NAME} in the
+environment removes it, which the systemd units do after every end of \prog{fartd}. The forwarding
+settings of a killed \prog{fartd} also stay, and its next start finds them set and leaves them
+alone at its end.
+
+A firewall for the clients belongs in a table of its own, which the administrator writes and
+\prog{fart-uplink} never touches. A datagram must pass every table of the hook, so the table below
+lets the clients reach only the AMPRNet (44.0.0.0/9 and 44.128.0.0/10) and from the uplink only
+the answers to their connections:
+
+\begin{code}
+table inet clients {
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        iifname "radio0" oifname "eth0" ip daddr { 44.0.0.0/9, 44.128.0.0/10 } accept
+        iifname "eth0" oifname "radio0" ct state established,related accept
+        iifname "radio0" oifname "eth0" drop
+        iifname "eth0" oifname "radio0" drop
+    }
+}
+\end{code}
+
+Traffic from outside that nobody asked for goes on air at the rate of the radio link, so a
+hotspot with a routed uplink to a large network should have at least the last line. The operator
+answers for what the hotspot transmits, even when a client or a host on the internet caused it.
+
+
+\section{Several instances on one host}\label{sec:router-instances}
+
+Each radio has its own \prog{fartd}, and \file{platform/generic/systemd/fartd@.service} is the
+template of their units. The unit \val{fartd@NAME} reads \file{/etc/fart/fartd-NAME.ini}, gives
+\prog{fartd} the name NAME and the control socket \file{/run/fart/fartd-NAME.ctl} on its command
+line, and runs it in \file{/var/lib/fart/NAME/}, where the default files of the keys
+(\key{auth.key}, \key{auth.known_keys}) land. The instances differ in these settings:
+
+\begin{tabularx}{\linewidth}{@{}P{40mm}L@{}}
+\toprule
+\hd{What} & \hd{Rule} \\
+\midrule
+name & a short word for the purpose, for example \val{bh} and \val{ap}, the instance name of the unit \\
+configuration & \file{/etc/fart/fartd-NAME.ini} \\
+control socket & \file{/run/fart/fartd-NAME.ctl}, \val{fartctl -s PATH} \\
+state & \file{/var/lib/fart/NAME/}, and \key{station.address_file}, \key{auth.state_file} and \key{txpower.level_file} relative to it \\
+interface & \key{net.tun_name}, \val{radio0}, \val{radio1}, one per instance \\
+monitor & \key{monitor.monitor_udp}, one port per instance, for example 17017 and 17018 \\
+recordings & \key{rec.dir}, one directory per instance \\
+wired network & \key{lan.interface}, at most one instance per interface \\
+NAT & the table \val{inet fart_NAME}, from the name \\
+\bottomrule
+\end{tabularx}
+
+A second instance with the interface of the first one does not start, because the TUN interface is
+taken. Two instances with the same \key{lan.interface} would be two IPv6 routers on one wire, and
+\prog{fartd} does not check that, so it is a rule of the configuration. The unit has
+\val{RuntimeDirectoryPreserve=yes}, because without it systemd removes \file{/run/fart} with the
+sockets of the other instances when one instance stops.
+
+The global IPv6 forwarding is shared by all instances. The instance that switched it on would
+switch it off at its end, even when another instance still needs it, so a host with several
+instances sets the forwarding in \file{/etc/sysctl.d/} (the example
+\file{platform/generic/examples/rru2/90-fart-router.conf}). \prog{fartd} then finds the value 1,
+changes nothing and puts nothing back. The IPv4 settings of each interface belong to the instance
+of that interface, with one exception: two hotspots with the same uplink share the setting of the
+uplink, which is one more reason for the file in \file{/etc/sysctl.d/}.
+
+\subsection{The same callsign}
+
+Each instance has its own callsign, and two instances of one router may well have the same one.
+The node address and the unique local IPv6 prefix~\cite{rfc4193} of a station (\key{net.ula}) are derived from the
+callsign, so both instances then have the same node address and the same /48 prefix
+fdGG:GGGG:GGGG::/48. The node address is no conflict, because each instance has a channel of its
+own. The prefix is the prefix of the whole router: both instances put its address
+fdGG:GGGG:GGGG::1 on their radio, which the kernel accepts on two interfaces, and every station
+that hears either of them routes the whole /48 to the router. Each instance adds its own
+``no route'' route of the /48 on the loopback, with a metric made from the name of its
+interface, so the first instance to end does not remove the route of the other. When both
+instances have a wired network, \key{lan.ula_subnet} gives each its own subnet of the prefix, for
+example 1 for the backhaul and 2 for the hotspot. Without a value of its own, the key files of
+each instance have the name of the instance, so the two instances have two keys of one callsign,
+and each station that verifies them sees only the key of the instance it talks to.
+
+
+\section{A router with two radios}\label{sec:router-two-radios}
+
+The example in \file{platform/generic/examples/rru2/} (a router with two radios) is a site with a
+backhaul radio to a second site and a hotspot for the handhelds around it. Both instances have the callsign N0CALL:
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}L@{}}
+\toprule
+\hd{File} & \hd{What} \\
+\midrule
+\file{fartd-bh.ini} & the backhaul: role peer, profile 13, \file{radio1} 10.200.0.1/30, \key{auth.mode} \val{require} \\
+\file{fartd-ap.ini} & the hotspot: profile 1, \file{radio0} 10.73.1.1/24, a pool for the handhelds, \key{uplink.interface} \val{radio1} \\
+\file{90-fart-router.conf} & the forwarding of the router, in \file{/etc/sysctl.d/} \\
+\file{routes.sh} & the static route to the hotspot network of the second site \\
+\file{bird.conf} & the same with OSPF or BGP in BIRD 2 \\
+\bottomrule
+\end{tabularx}
+
+The backhaul is a pair of peers. The role peer is symmetric, so neither end waits for a BEACON and
+a JOIN of the other after a restart, and on the channel there are only HELLO frames. With
+\key{auth.mode} \val{require} and the verified key of the other end, nobody else gets data through.
+A star of one central node and several remote sites, where hotspot and client would make sense on
+the backhaul, is not part of this example.
+
+\file{radio1} is a TUN interface of the third layer, so \prog{fartd} gets only the datagram from the
+kernel and never sees the next hop of the kernel route. It sends a datagram to the node that its
+map gives for the destination address, and a route \val{via 10.200.0.2 dev radio1} alone is not
+enough. On a link of two points everything that the kernel sends into \file{radio1} belongs to the
+other end, which two lines of \file{fartd-bh.ini} say:
+
+\begin{code}
+[net]
+peer = 0.0.0.0/0 0x0B02
+peer = ::/0 0x0B02
+\end{code}
+
+The map takes the longest match, so the neighbours from their HELLO and the more exact entries come
+first. A backhaul with more than two peers needs \cmd{route} \val{add} with each prefix and its node
+instead.
+
+The hotspot then needs nothing but its uplink \val{radio1}. A handheld at site A reaches
+10.200.0.2 and, with the route of \file{routes.sh} on both sites, the hotspot network of site B.
+The test \val{two} of \file{scripts/sim-uplink.sh} runs this router with the same callsign in network
+namespaces, and a client of the hotspot reaches the far end of the backhaul through both
+instances.
+
+A routing protocol has one limit on \FART{}: \prog{fartd} drops IPv4 multicast and never sends
+neighbour discovery on air, so OSPF in its default mode (multicast to 224.0.0.5) does not pass. BGP
+works as on any link because it uses unicast TCP, and so does OSPF in the mode point-to-multipoint
+with the neighbours named (\val{type ptmp} and \val{neighbors} in BIRD). Every hello goes on air,
+so \file{bird.conf} has long timers. The BIRD configuration is an example that no test runs.
+
+
+\section{A delegated IPv6 pool}\label{sec:router-pd}
+
+\prog{fartd} has no DHCPv6 client. When the upstream network delegates a prefix to the router, the
+DHCP client of the host receives it and gives it to the hotspot with \cmd{pool6}, and the hotspot
+then routes the pool to its radio and the clients join again with their part of it. The hook
+\file{platform/generic/examples/dhcpcd/fart-pool6} does this for dhcpcd. It has not been tried
+against a real DHCPv6 server yet.

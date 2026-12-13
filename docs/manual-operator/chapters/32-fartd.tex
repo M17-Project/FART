@@ -1,0 +1,211 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes src/daemon/main.c, config.c (include, file defaults, roles), station.c (exit, keys), ctl.c (socket protocol), src/mac/mac.c log.c, nodeaddr.c, txlevel.c, authkeys.c, radio_sel.c, include/fart/radio.h, tools/wireshark/README.md.
+\chapter{The daemon fartd}\label{ch:fartd}
+
+This chapter describes the daemon \prog{fartd}: its options, signals and exit status, the files it
+reads and writes, the radio backends and the protocol of the control socket, which are also its man
+page \val{fartd(8)}. The traffic classes, the busy channel detector, the burst log and the log
+follow. The roles of a station are in chapter~\ref{ch:roles} and the keys of the configuration
+file in chapter~\ref{ch:fartd-ini}. The control commands are in chapter~\ref{ch:fartctl}, and the
+fields of their responses in chapter~\ref{ch:fields}.
+
+\input{\refdir tool-fartd}
+
+\section{IP over the radio link}\label{sec:fartd-ip}
+
+\file{radio0} is a TUN interface, which carries IP datagrams without any link layer of Linux, so
+there is no ARP and no neighbour discovery on the air. \prog{fartd} finds the node address of a
+datagram itself. An IPv6 address of the radio link has the node address in it, and the IPv4
+address of a station comes with its HELLO, so a station can be reached within one HELLO interval
+(10\,s by default) of its start. Until then \prog{fartd} drops a datagram to it without an ICMP
+error and counts it in \field{net.drop_no_route}, which is why the first \prog{ping} after a start
+may get no answer. Entries of \key{net.peer} and routes of \cmd{route} name the node of an address
+that no HELLO announces.
+
+IPv4 broadcasts, both the limited one and that of the subnet, and the IPv6 all-nodes address
+ff02::1 go out as one broadcast frame of the MAC, without an acknowledgement and without a
+repetition, on a profile that every neighbour decodes, and a broadcast is not split over more than
+one burst. Every other multicast datagram is dropped and counted in \field{net.drop_multicast}, so
+mDNS, OSPF in its default mode and similar protocols do not reach the air. A station keeps up to
+64 neighbours and 64 IPv4 addresses of other stations, and a hotspot serves up to 64 clients.
+
+The MTU of \file{radio0} is 1500 bytes by default (\key{net.mtu}). On the profiles 1 to 6 \prog{fartd} compresses the headers
+of IPv6 (RFC~6282), of IPv4 in a similar way and of UDP, without any state shared between the
+stations (\key{net.hc}). TCP headers are sent in full, so an acknowledgement of TCP costs 40 bytes
+plus the header of the MAC.
+
+With an adaptive \key{mac.rate} the station sends to each neighbour on the fastest profile of its
+group that the SNR in the reports of that neighbour allows. The acknowledgement comes back on the
+profile of the data frame, so the station also leaves out every profile on which it would not
+decode the answer of the neighbour, and on an asymmetric link, for example between a fixed station
+with a good antenna and a handheld, the weaker direction sets the profile. \field{mac.rate_rev_limit}
+counts these choices.
+
+\section{Traffic classes}\label{sec:fartd-qos}
+
+With \key{mac.qos} on, which is the default, \prog{fartd} puts every IP datagram that it reads from
+\val{radio0} into one of four traffic classes: control, interactive, best effort and bulk. The MAC
+sends the higher class first and gives it a shorter backoff, so that a ping or a game datagram does
+not wait behind a file transfer. CoDel~\cite{rfc8289} keeps the queues of the lower classes short. The class
+is decided before FART-HC compresses the datagram, so a compressed datagram has the class of its
+plain form.
+
+\prog{fartd} selects the traffic class for each flow and keeps that class for all datagrams of the
+flow. Inside the queue of one destination the MAC sends a higher class first, so a flow split over
+two classes would let its later datagrams overtake the earlier ones. Many games and voice programs drop every datagram that comes after a
+later one, and Quake III, for example, then never assembles its first large message and cannot
+connect. For TCP and UDP a flow is the pair of addresses with the protocol and the two ports. IPv6
+with a flow label other than 0 uses the pair of addresses with the label, and everything else the
+pair of addresses with the protocol. The first datagram of a flow decides its class by these
+rules, of which the first that fits wins:
+
+\begin{itemize}
+\item The DSCP of the datagram, as in RFC 4594~\cite{rfc4594} and RFC 8622~\cite{rfc8622}: CS6 and CS7 are control, EF,
+  VOICE-ADMIT, CS5, CS4, AF41 to AF43 and CS3 are interactive, CS1 and LE are bulk, AF11 to AF13
+  are best effort. Other values go on to the next rules.
+\item DHCP, DHCPv6, RIP, Babel and OLSR are control.
+\item DTN on port 4556 (TCPCL and UDPCL) and LTP on port 1113 are bulk.
+\item ICMP, ICMPv6, DNS, NTP, unicast DNS-SD on port 5353, TCP to or from port 22 or 23, and UDP whose first datagram has
+  at most 300 bytes are interactive.
+\item Everything else is best effort.
+\end{itemize}
+
+Two kinds of datagrams have their own class, because nothing of their flow can wait in front of
+them: ICMPv6 neighbour discovery and MLD are always control, and a TCP SYN without data opens its
+connection as interactive even when the connection is best effort. IP fragments after the first
+carry no ports, so they take the class of the flow whose first fragment had the same
+identification.
+
+A flow keeps its class until no datagram of it came for 30\,s. \prog{fartd} keeps up to 256 flows,
+and when the table is full a new flow takes the place of the flow that has been quiet for the longest time.
+\field{net.qos_flows} shows the flows active now, \field{net.qos_flows_new} the flows started so
+far and \field{net.qos_flows_evicted} the active flows that had to give their place to a new one.
+
+Strict priority would let a heavy interactive flow take the whole channel, so the MAC measures the
+airtime of the control and interactive classes over the last seconds. When they use more than half
+of it and other traffic waits behind them, \prog{fartd} moves the interactive flow with the most
+bytes in the last seconds to best effort (\field{net.qos_flows_demoted}), at most one flow every
+2\,s. Other traffic waits when a datagram of a lower class of this station stayed in the queue
+longer than one exchange, or when another station started an exchange in the last seconds. A flow
+that has the channel to itself keeps its class, however much airtime it takes. The earlier
+datagrams of a demoted flow still wait in the interactive class and leave first, so the move does
+not change the order.
+
+A demoted flow moves back to interactive when it has become sparse again
+(\field{net.qos_flows_promoted}), in the way fq\_codel (RFC 8290~\cite{rfc8290}) gives a flow with an empty queue
+its priority back. Its own airtime share, which is the airtime of all frames of the station times
+the part of its bytes, must stay below half of the limit, a quarter of the airtime by default,
+for 5\,s. A flow between a quarter and a half of the airtime keeps the class it has, so a flow near
+the limit does not move to and fro. Moving back could let new datagrams of the flow overtake old
+ones, so the flow also waits until none of its best effort datagrams is left in the MAC. A game
+that was demoted on a 25\,kHz profile thus gets its class back when the station changes to a faster
+profile or when the game becomes quieter.
+
+\section{Busy channel detector}\label{sec:fartd-busy-detector}
+
+This section describes how \prog{fartd} decides that the channel is busy, which
+chapter~\ref{ch:on-air} describes from the side of the operator.
+
+The detector follows each run of consecutive blocks above the threshold of the carrier sense. A run
+is \FART{} when the PHY delivers a frame in it or within 20\,ms after it, so every
+frame that the station decodes counts as \FART{}, also a frame of another \FART{} network. A frame is
+one with a good CRC, or one whose payload failed while its PHY header passed its own CRC at an SNR of
+10\,dB or more, because a burst of a \FART{} station with a bad payload must not count as foreign. A header at a lower SNR does not count, since the CRC-8 of the header lets one of
+256 false preambles through. A run
+without such a frame is foreign: at its end, or while it lasts once it is longer than the longest
+burst of the profile. Runs shorter than the minimum busy time of the carrier sense are impulses and
+do not count. \field{busy.share_pct} is the share of foreign blocks in the last
+\key{busy.window_s} seconds (10\,s), and the state turns \val{busy} at \key{busy.share_pct}
+(20\,\%) and \val{clear} again at \key{busy.clear_pct} (10\,\%) or below, so that it does not
+flicker. The own bursts are blanked and left out of the count, so the share is judged only when at
+least half of the seconds in the window were counted. With less, as when the station sends most of
+the time, the state is \val{unknown} unless the carrier test sees a signal. The PHY is not asked
+whether it is inside a burst, because a strong carrier makes the synchroniser of the linear
+profiles find false preambles all the time.
+
+The noise floor of the carrier sense (\field{phy.noise_floor_dbfs}) follows slow changes of the
+noise within about 8\,s. A steady foreign signal would therefore become the floor, after which no
+block is above the threshold and the station would transmit over it. The carrier test prevents
+that. It averages the periodograms of the idle blocks and of the long foreign runs, each divided by
+its own median so that a strong burst does not hide anything, and looks for a run of neighbouring
+bins inside the occupied bandwidth of the profile that is at least 3\,kHz wide: its value is the
+level that every bin of such a run exceeds, over the 25th percentile of the bins in the band. A
+transmission has that width (an FM voice signal about 10\,kHz), while a spur of one or two bins,
+which receivers and computers nearby produce, falls to the noise between its neighbours and
+does not count however strong it is, so that \FART{} does not stop for nothing. The waterfall still
+shows such lines. The test runs over the whole window and
+over its last 2\,s, and the higher value counts, so a new signal is seen within a second or two,
+before the noise floor learns it. At \key{busy.carrier_db} (15\,dB) or more it sees a signal, and it
+keeps seeing it until the value falls below 12\,dB (3\,dB of hysteresis), because without it a
+signal that sits at the limit switches the state every one to three seconds and holds and releases
+the MAC as often. While it sees a signal, the MAC treats the channel as busy, the noise
+floor stands still, and the state is
+\val{busy} with the cause \val{carrier}. The two bins next to the centre are left out because of
+the DC of the receiver. A signal that goes away leaves the window within 10\,s. After a start,
+a retune or a change of the profile, the attenuators or the gains, the MAC also holds the channel
+busy and the noise floor stands still until the carrier test has its first verdict, about 0.5\,s
+later: a station that starts on a foreign signal, as the field test does with a \prog{fartd} for
+each step, would otherwise take the signal for its first noise floor and send at once. A wide signal
+that raises the noise in the whole channel and stays is not detected, because without a reference
+it cannot be told from a noisy place, although its first seconds still count in the share.
+
+\section{Burst log}
+
+\key{test.burst_log} (or \cmd{burstlog PATH}) writes a text file with one line for every burst
+that the station sends and for every burst whose sync word its receiver found. A burst received
+gets an \val{rx} line when its header decoded, good CRC or bad, and a \val{drop} line with the
+reason when it gave no frame: the header failed its CRC or checks, it named a frame longer than the
+profile, a stronger burst took its place, or the samples stopped (also when a new profile replaced
+the receiver in the middle of the burst). A gap in the received samples and a
+fault of the radio (an overrun, a late or dropped TX block) get a line too, so that a burst damaged
+by the radio is not taken for a burst lost on the channel. The log is the same with
+\key{radio.backend} \val{linht-hwd} and \val{linht-m33}, because it is written from the events of
+the front end, wherever the front end runs.
+
+A line holds the station sample index of the burst start with its fraction, the profile, the PHY
+header (as sent, as decoded, or what the decoder gave for a failed one), how the equaliser of the
+header was trained (warm from a stored channel, or cold and why), which of the up to 8 stored channels
+started it and the station that the receiver knew for that channel, the channel errors of the header,
+the level and the carrier offset of the sync word, the estimates of the receiver (RSSI, SNR, EVM,
+CFO, BER, and the SNR of the equaliser over the header and over the burst), the TX level, the
+attenuators, the gains and the noise floor. A sent burst and a received burst with a good CRC also
+carry the MPDU in hex, unless \key{test.burst_log_bytes} is \val{no}, and every MPDU known to be right
+its hash and the test MSDU in it. The payload of a test MSDU is pseudo-random from the address of its
+sender and its sequence number, so the logs of a sender and a receiver tell for every burst sent
+whether it was missed, found only as a sync word, failed in its header, failed in its payload or
+arrived, and with an I/Q recording (\cmd{rec start}) where it lies in the samples. That is what a
+measurement of the frame error rate and the training data of the receiver networks need. The first
+line names the station, the backend, the clock of the sample indices and the part of the log, the
+second the columns, which are described at the top of \file{src/daemon/burstlog.c}.
+
+The file is written through a buffer and flushed once a second, which costs the station loop no
+system call per burst, and the log costs nothing when it is off. When the file reaches
+\key{test.burst_log_max_mb}, it becomes \file{PATH.1}, the older parts move up by one up to
+\key{test.burst_log_files}, and a new file starts with its own first lines.
+
+\section{Log}
+
+\prog{fartd} writes its log to standard error, one line per message in this form:
+
+\begin{code}
+14:03:27.512 fartd[linht] info: monitor: MPDUs to UDP 127.0.0.1 port 17017
+\end{code}
+
+The time is the local time of the system with milliseconds, the name in brackets is
+\key{station.name}, and the word after it is the level. The five levels are \val{error},
+\val{warn}, \val{info} (the default), \val{debug}, which adds the MSDUs, the neighbours and the
+control commands, and \val{trace}, which adds a line for every burst. \key{station.log_level},
+\opt{-l}, \opt{-v} and \opt{-q} set the level at the start, and \cmd{log LEVEL} changes it while the
+station runs. Under systemd the lines go to the journal, so on a LinHT you read them with
+\val{journalctl -u fartd}.
+
+\section{Monitor for Wireshark}
+
+\val{radio0} carries IP datagrams only, so Wireshark on that interface shows no MAC frames. With
+\key{monitor.monitor_udp} the station sends a copy of every MPDU that it transmits or receives,
+with a pseudo-header of 64 bytes that carries the PHY measurements, as one UDP datagram per frame.
+The value is \val{HOST:PORT}, \val{HOST} alone for the default port 17017, or a list of up to four
+destinations separated by commas, for example a local logger and a PC on the USB link. The station
+drops a datagram when its socket buffer is full and never waits for the network. The dissector
+\file{tools/wireshark/fart.lua} decodes the records (\file{tools/wireshark/README.md}), and nothing has to
+listen on the port, because a capture on the interface sees the datagrams anyway.

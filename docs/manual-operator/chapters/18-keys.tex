@@ -1,0 +1,312 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes the signed control frames and the keys of src/daemon (authkeys.c, station.c), src/crypto, tools/keygen and the key screens of platform/linht/field-ui.
+\chapter{Signed links and keys}\label{ch:keys}
+
+A \FART{} station signs its control frames with a key of its own, so the other stations can tell
+which station sent them. This chapter describes the station key, how the operators verify the key
+of the other station, what a verified key protects and what it does not, and how the field UI
+shows and confirms the keys of other stations.
+
+\section{Station key}\label{sec:station-key}
+
+\prog{fartd} signs its control frames (HELLO, BEACON, LEAVE, JOIN, ACCEPT and REJECT) with the
+Ed25519 key of the unit~\cite{ed25519}, \file{/etc/fart/station.key}. A signature shows which key
+signed a frame, and every station can still read every frame, because \FART{} encrypts nothing. The secret key never leaves the unit, and
+\file{station.key.pub} holds its public line \val{CALLSIGN PUBKEY} for the other stations.
+
+Operators recognise a key by its fingerprint, which is 16 characters in four groups such as
+\val{7K3M-Q9TX-B2HD-0VNC}: the first 80 bits of the BLAKE2b hash of the public key, written in the
+Crockford base32 alphabet, which has no I, L, O and U. You find the fingerprint of your own
+unit in three places:
+
+\begin{itemize}
+\item on the display in SET, Station key,
+\item in \field{auth.fp} of \prog{fartctl} \cmd{auth},
+\item on the standard error output of \prog{fart-keygen -p /etc/fart/station.key}.
+\end{itemize}
+
+The installer summary and the log of \prog{fartd} at its start show it too.
+
+How strictly \prog{fartd} checks other stations is set by \key{auth.mode}. SET, Signed links of the
+field UI changes it, and \prog{fartctl} \cmd{auth} shows it in \field{auth.mode}:
+
+\begin{tabularx}{\linewidth}{P{26mm}P{26mm}L}
+\toprule
+\hd{Mode} & \hd{SET shows} & \hd{Effect}\\
+\midrule
+\val{off} & \val{off: check nobody} & other stations are not checked\\
+\val{verify-if-known} & \val{open: mark known keys} & every station that is unknown or does not sign is a neighbour,
+  a confirmed key shows as verified, and no other control frame can use the callsign of a verified
+  station, or its node address while it is a neighbour (the default)\\
+\val{require} & \val{known only: refuse rest} & only stations with a confirmed key are neighbours\\
+\bottomrule
+\end{tabularx}
+
+When \prog{fartd} hears a station whose key it does not have, it asks that station for its public
+key and keeps the key as \val{heard} in \file{/etc/fart/known_keys}. A heard key is not trusted
+yet, which is stricter than the trust on first use of \prog{ssh}. It becomes \val{verified} when you confirm it after the two operators have compared their
+fingerprints over another channel, in person, by phone or any other way that does not go through the
+radio link. Only this comparison ties the key to the other operator, because anybody can send a key
+over the air.
+
+\begin{enumerate}
+\item List the keys and the stations that the policy keeps out:
+\begin{code}
+fartctl keys
+\end{code}
+  Each \val{key} row has \field{key.callsign}, \field{key.fp} and \field{key.state}
+  (\val{heard}, \val{verified} or \val{denied}). Each \val{stranger} row is a station that is not a
+  neighbour, with the reason in \field{stranger.why}.
+\item Compare the fingerprint of the heard key with the other operator. The other operator reads
+  it in SET, Station key of their unit.
+\item When it matches, confirm it. You can name the key by its fingerprint, by its key id or by
+  the callsign when that callsign has only one key that is not verified yet:
+\begin{code}
+fartctl trust 7K3M-Q9TX-B2HD-0VNC
+\end{code}
+\end{enumerate}
+
+\prog{fartd} takes the change at once without a restart, and the PEER view of the field UI has the
+same action as Confirm key (chapter~\ref{ch:linht-field-ui}). The other commands of the key list
+are these:
+
+\begin{itemize}
+\item \prog{fartctl} \cmd{deny WHO} marks a key as not welcome, and \prog{fartd} refuses that
+  station from then on, unless \key{auth.mode} is \val{off}, which checks nothing.
+\item \prog{fartctl} \cmd{forget WHO} removes a key from the file, so it comes back as heard at its
+  next frame.
+\item \prog{fartctl} \cmd{trust CALLSIGN PUBKEY} adds a key that was not heard, with the 64 hex
+  digits of the public line of the other station.
+\item \prog{fartctl} \cmd{replace CALLSIGN WHO} confirms the new key of a station whose callsign
+  already has a verified key, and denies the old one (section~\ref{sec:first-pin}).
+\item \prog{fartctl} \cmd{keys reload} reads \file{known_keys} again after you edited it by hand.
+\end{itemize}
+
+The word \val{hotspot} after \cmd{trust} allows the key to act as a hotspot. \prog{fartd} keeps up
+to 64 heard keys, and when the list is full the oldest heard key leaves it.
+
+\subsection{What a verified key protects}\label{sec:first-pin}
+
+A callsign has exactly one verified key, so in the modes \val{verify-if-known} and \val{require}
+\prog{fartd} pins every verified station: its
+callsign, its key and, while the station is a neighbour, a client or the hotspot of the unit, its
+node address. Three kinds of frames break a pin, and \prog{fartd} drops each of them:
+
+\begin{itemize}
+\item A frame that claims the callsign of a verified key and has no good signature of that key,
+  which means no signature at all or the signature of another key.
+\item A frame with a good signature of a verified key that claims another callsign.
+\item A control frame from the node address of a verified station that this station did not sign,
+  whatever callsign it claims and also when it claims none.
+\end{itemize}
+
+A station that is not verified therefore cannot change or remove the entry of a verified
+neighbour, end the lease of a verified client, end the association of a client with its verified
+hotspot, or answer a JOIN in the name of that hotspot. A hotspot also sends no answer to a JOIN
+from the node address of a verified client that this client did not sign, because the client
+would take the signed REJECT as the answer to its own JOIN. A station that is not verified cannot
+push a verified station out of a full neighbour table or out of the client slots of a hotspot, and
+a guest on the node address of a verified client gives way when that client joins. A unit that
+has a verified neighbour, client or hotspot changes its own node address only when a verified
+station reports the conflict. In \val{verify-if-known} a station without a key still gets a link,
+as long as it uses neither the callsign nor the node address of a verified station.
+
+A client cannot always check who answers its JOIN, because an open hotspot has no key that the
+client knows. Whoever sent the ACCEPT, the client therefore takes only addresses that a hotspot may
+give: an IPv4 address with a prefix of /16 or longer, and an IPv6 prefix of /48 or longer out of a
+pool of /32 or longer. \prog{fartd} refuses a hotspot configuration outside these limits. A client
+that gets such an ACCEPT joins without that address and counts the field in
+\field{assoc.accept_out_of_range} of \prog{fartctl} \cmd{assoc}, so a forged answer cannot put a
+large part of the address space on the radio interface or announce it to the wired network behind
+the client. The gateway must be an address of the given subnet other than the address of the
+client, and of the DNS servers the client keeps up to three IPv4 and two IPv6 unicast addresses.
+Every other value is counted in the same field. A unit with the radio interface under the control
+of \prog{fartd} also refuses an IPv4 subnet that overlaps the network of another interface of the
+host, because on the radio interface the longer prefix would take addresses of that network away.
+It then has no IPv4 address from the hotspot, logs a warning and counts it in
+\field{net.accept_overlap}. These checks apply without keys too, because they do not depend on who
+sent the ACCEPT.
+
+The pin of the node address lasts as long as the station is in a table of the unit, which means
+until its neighbour entry runs out (by default 3.5 of its HELLO intervals without a HELLO that it signed),
+its lease ends or the association ends. After that another station can use the address, but
+never the callsign. A callsign has one spelling of 1 to 16 characters from A to Z, 0 to 9,
+\val{-}, \val{/} and \val{.}, and \prog{fartd} drops a control frame whose callsign has any other
+character, a blank included.
+
+The pin also covers the IP addresses of a verified station. The IPv4 address that the station
+announces in its HELLO stays with it as long as the pin of its node address lasts. When another
+station announces that address, \prog{fartd} keeps its map entry, writes a warning to the log (at most one line in 10\,s)
+and counts the claim in \field{net.claim_refused} of \prog{fartctl} \cmd{net}. The unique local IPv6
+prefix of a station follows from its callsign, so the pin of the callsign covers it. Whatever the
+keys are, no HELLO replaces a static map entry or a route that you added, or takes one address out
+of such a prefix, and none replaces the address that a hotspot gave to a client or the gateway of
+a client. A unit also takes the announced address of a
+neighbour only when it is a unicast address in the IPv4 subnet of its own radio link, or when a
+route of yours through that neighbour covers it. Any other announced address gets no map entry
+and is counted in \field{net.claim_outside}, so no HELLO can draw the datagrams for a host behind
+the gateway, for example a DNS server, to its sender. Between two stations without verified keys
+in one subnet nothing changes: the last HELLO decides which of them has an IPv4 address.
+
+\prog{fartd} also checks the source address of every datagram that it receives from the radio. It
+drops a datagram with an address of the unit itself, and one with a protected address that comes
+from another station, and counts both in \field{net.drop_src}. Protected are the addresses of a
+verified station, the address that a hotspot gave to a client, the gateway of a client, and every
+address under a static entry or a route. A station through which you route a prefix may send the
+addresses of that prefix, and a client takes any source address from its hotspot, because the
+hotspot forwards for the whole network. An address that only a station without a verified key
+announced is not protected, so between stations without keys every datagram passes, even one that
+a third station forwards.
+
+A hotspot is stricter, because it forwards the datagrams of its clients to the uplink and knows
+what each of them may send. It takes from a client only the address that it gave to that client,
+the address of its HELLO, the IPv6 addresses of the radio link with the node address of the client,
+the unique local prefix of its callsign, the IPv6 prefix that it gave to it, and the addresses of a
+static entry or a route of yours through that client. Any other source address is dropped and
+counted in \field{net.drop_src}, even one that nobody holds, with keys or without. A client that
+routes a network of its own needs a static entry \key{net.peer} for that network at the hotspot,
+and a route of the kernel into \file{radio0} for the answers (section~\ref{sec:router-uplink}).
+
+Each frame that breaks a pin is a warning in the log of \prog{fartd}, at most one line in 10\,s,
+and it is counted in \field{auth.auth_pin_callsign}, \field{auth.auth_pin_key} or
+\field{auth.auth_pin_addr} of \prog{fartctl} \cmd{auth}. The fields \field{auth.last_pin_why},
+\field{auth.last_pin_addr}, \field{auth.last_pin_callsign} and \field{auth.last_pin_station}
+describe the last such frame. A count that grows means that somebody uses the identity of a
+verified station, or that this station has a new key.
+
+A replayed frame of a verified station is dropped without a warning, because the station itself
+signed it once, and it is counted in \field{auth.auth_replay}.
+
+Three texts of another station reach the log, the answers of \prog{fartctl} and the display: its
+callsign, the network name of its BEACON and the DTN name that a hotspot gives to a client. The
+answers of \prog{fartctl} are lines of words, so a blank in such a text would add a column and a
+newline a row. A network name and a DTN name are therefore printable ASCII without a blank, and
+\prog{fartd} drops a control frame with any other byte in them in every mode, also when its
+signature is good, and counts it in \field{mac.rx_bad_text}. For the same reason \key{hotspot.network_name} and
+\key{client.network} take no blank. \key{hotspot.dtn_domain} is the host part of the DTN names, so
+it takes only a host name in lower case (labels of a to z, 0 to 9 and \val{-} between dots, none
+empty and none with \val{-} at its start or end), and \prog{fartd} does not start with another
+one.
+
+\subsection{What the signatures do not protect}\label{sec:key-limits}
+
+The signatures decide who is a neighbour, who may join a hotspot and which callsign and node
+address belong to which key. Only the six control frames carry a signature. DATA, CODED, RTS,
+BLOCK\_ACK\_REQ, ACK and BLOCK\_ACK frames carry none in any mode, and a station takes them from the
+node address of a partner whoever sent them. Anybody with a transmitter on the channel can
+therefore do the following, in every mode:
+
+\begin{itemize}
+\item Send IP datagrams under the node address of a verified station. The check of the source
+  address does not stop this, because it compares the IP address with the node address of the
+  frame, which the sender chooses.
+\item Send an ACK or a BLOCK\_ACK in the name of a receiver, so that the sender drops a frame as
+  delivered. TCP sends it again, while a UDP datagram is lost.
+\item Hold the channel with the duration field of a forged frame, which the other stations
+  respect.
+\end{itemize}
+
+A closed hotspot only decides who may join. A station that never joined can still send datagrams
+with the node address and the IP address of a joined client, and the hotspot forwards them to its
+uplink, so the firewall of the hotspot decides what reaches the uplink
+(section~\ref{sec:router-firewall}).
+
+Without any verified key, which is the state of a new installation, any transmitter can also make a
+station move its automatic node address, with a HELLO that claims the address as fixed or with a
+report of a conflict. That changes the IPv4 address of \file{radio0} and of the laptop behind a
+LinHT and ends their connections. A station that is not verified can claim any callsign, and with
+it the unique local IPv6 prefix that follows from that callsign, until the real key is verified.
+The binding of an IP address lasts as long as the pin of the node address, so after a verified
+neighbour timed out another station can announce its address until it is heard again. All of this
+needs only a transmitter on the channel, which could jam the channel anyway.
+
+The counter against replayed frames is the Unix time of the signer in milliseconds, which has to
+grow with every frame of a key. \prog{fartd} keeps its own last counter and that of each verified
+key in \key{auth.state_file}, so a station whose clock went back after a restart still signs frames
+that the others take. A unit without a battery-backed clock, such as a
+Raspberry Pi, should keep its clock with NTP, and \key{auth.max_skew_s} should stay 0 when it has no
+network.
+
+\subsection{A station with a new key}
+
+Nothing replaces a verified key by itself. When a station sends another key than the verified one
+of its callsign, \prog{fartd} keeps it out, logs \val{ANOTHER key is known for this callsign} and
+the pin warning, and the field UI shows \val{KEY CHANGED}. Treat that like a changed host key of
+\prog{ssh}: compare the new fingerprint with the other operator, and only then put the new key in
+the place of the old one:
+
+\begin{code}
+fartctl replace CALLSIGN NEW-FINGERPRINT
+\end{code}
+
+\cmd{replace} confirms the new key and gives the key that was verified so far the mark
+\val{deny}, in one step that is on the storage before the command answers. The callsign is
+therefore never without a verified key, and the old key cannot come back by itself when the old
+radio or a copy of the old key file is heard again. The command takes the callsign that you
+compared the fingerprint for, and the fingerprint or the key id of the new key. It fails when
+\prog{fartd} first heard that key with another callsign, because a station chooses the callsign
+that it sends: without this check a station could send one frame with the callsign of somebody
+else, then have its fingerprint confirmed under its own callsign and so get the other one. When a
+station really changed its callsign, \cmd{forget} the heard key and wait until it is heard again.
+The new key keeps the roles of the old one, the hotspot mark included, so the command takes no
+word \val{hotspot}. The PEER view of
+the field UI has the same action as \val{Replace key} (chapter~\ref{ch:linht-field-ui}), and the
+key list of \prog{fart-web} asks the same question.
+
+\cmd{trust} fails while the callsign still has its old verified key, with a message that names
+the \cmd{replace} command. A key with the mark \val{deny} is not taken by \cmd{replace}, so going
+back to an old key needs \cmd{forget} for it first. A new key of your own unit (SET, Station key)
+has the same effect on the other stations, which then have to replace your old key.
+
+\section{Keys of other stations in the field UI}\label{sec:ui-keys-trust}
+
+\prog{fartd} keeps every key it hears as heard, and the operators confirm it after they have
+compared its fingerprint as section~\ref{sec:station-key} describes. The mark left of the time in
+HEAR shows the key of each station:
+
+\begin{tabularx}{\linewidth}{@{}P{18mm}L@{}}
+\toprule
+\hd{Mark} & \hd{Key of the station}\\
+\midrule
+\val{+} green & verified, the operator confirmed it\\
+\val{?} amber & heard, not confirmed, or not received yet\\
+\val{X} red & denied\\
+\val{!} red & changed (another verified key has this callsign), a bad signature, a clock that is far
+  off, or a BEACON of a key without the hotspot mark\\
+\val{-} grey & the station does not sign\\
+\bottomrule
+\end{tabularx}
+
+The PEER view shows the state of the key in words in the colour of the mark, then \val{FP} with the
+fingerprint (\val{FP --} while \prog{fartd} has not received the key yet). The amber line \val{does not know our key}
+ follows while the station has asked for the key of this unit within the last
+120\,s.
+
+\screen{peer-key}{The PEER view of a station whose key is heard but not verified, and which does not
+know the key of this unit yet.}
+
+\val{Confirm key} shows the callsign and the fingerprint in large characters, two groups per line.
+The line \val{Same on the other unit?} asks you to compare the fingerprint group by group
+with SET, \val{Station key} of the other unit. \kbd{ENTER} then sends \cmd{trust} with the fingerprint, and
+\kbd{ESC} changes nothing. \prog{fartd} takes the key without a restart.
+
+When the callsign already has another verified key, the key line of the PEER view reads
+\val{KEY CHANGED} and the action is \val{Replace key} in place of \val{Confirm key}, because
+\prog{fartd} refuses a second key for a callsign (section~\ref{sec:first-pin}). Its question shows the new fingerprint in the same way, with the red
+line \val{NEW KEY, OLD ONE DENIED}. Compare the fingerprint with the other operator as for a first
+key. \kbd{ENTER} then sends \cmd{replace} with the callsign of the screen and the fingerprint,
+which denies the old key and confirms the new one in one step, and \kbd{ESC} keeps the old key.
+\prog{fartd} refuses the command with an error when it first heard this key with another callsign.
+
+\screen{key-confirm}{\val{Confirm key}: the fingerprint to compare with the other unit.}
+
+\val{Deny key} sends \cmd{deny} at once, and \prog{fartd} refuses the key from then on. \val{Forget key},
+ offered for a verified key, sends \cmd{forget}, so the key becomes heard again at its next
+frame. These two do not ask, because they only take trust away. A denied key comes back with
+\val{Confirm key}, which asks first. A station that the policy refused is listed in HEAR with the
+reason in red (\val{refused: unknown key}, \val{refused: not signed}, \val{refused: key denied},
+\val{refused: bad signature}, \val{refused: clock differs} or \val{refused: not a hotspot key}), and
+its PEER view offers only the key actions, because it is not a neighbour and nothing can be sent to
+it.
+
+\screen{peer-refused}{The PEER view of a station refused for its denied key.}

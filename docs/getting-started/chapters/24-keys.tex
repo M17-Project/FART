@@ -1,0 +1,51 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against src/daemon/config_keys.def ([auth] sign, mode, known_keys, state_file, max_skew_s,
+% [hotspot] open), src/daemon/ctl_cmds.def (keys, trust, replace, forget), src/mac/mac.c (the signed
+% frames, the counter from the wall clock, the unsigned data frames), src/crypto/crypto.c (the
+% fingerprint alphabet) and the chapter "Keys and trust" of the manual.
+\section{Keys and trust}\label{gs:keys}
+
+Every station has its own Ed25519 key~\cite{ed25519}, which the installer makes, and it signs its
+control frames with it: the HELLO and LEAVE of every station, the BEACON, ACCEPT and REJECT of a
+hotspot and the JOIN of a client. A signature hides nothing, but it shows which key sent a frame.
+The secret part of the key never leaves the station. Operators recognise a key by its fingerprint,
+16 characters in four groups such as \val{7K3M-Q9TX-B2HD-0VNC}, which the web UI shows on the
+Status and Stations pages.
+
+When a station hears a key that it does not know yet, it keeps it as \val{heard}. A heard key is not
+trusted, because anybody can send any key over the air. It becomes \val{verified} only when you
+confirm it after you and the other operator have compared the fingerprint over another channel, in
+person, by phone or by e-mail. This comparison is the one step that ties a key to a person. On the
+Pi you confirm a key with \val{TRUST} on the Stations page, or in a shell:
+
+\begin{code}
+sudo fartctl keys
+sudo fartctl trust 7K3M-Q9TX-B2HD-0VNC
+\end{code}
+
+How strictly a station treats the others is set by \key{auth.mode}, in the web UI the row
+\val{Signed links}. The default, \val{verify-if-known} (shown as \val{open}), gives a link to every
+station, even to one without a key or with a key that you have not confirmed. It also pins each
+verified station. From then on no control frame without the signature of its key can use its
+callsign, or its node address while it is a neighbour. Nobody can therefore push your verified
+partner out of your neighbour list by sending under the same callsign. \val{require}
+(\val{known only}) accepts only stations with a verified key, and \val{off} checks nothing. A
+closed hotspot uses \val{require} for the stations that want to join, whatever the mode says.
+
+Only the control frames are signed, so the signatures decide who is a neighbour, who may join a
+hotspot and which callsign and address belong to which key. The data frames and their
+acknowledgements carry no signature in any mode, and a receiver takes a data frame from the node
+address of a neighbour whoever sent it. Any transmitter can therefore send IP datagrams in the name
+of a verified station.
+
+A station with a new key, for example after a fresh installation, stays out until you have compared
+the new fingerprint with its operator and put the new key in the place of the old one. On the Pi
+\val{TRUST} on the new key asks once more and then does that, and in a shell it is
+\prog{fartctl} \cmd{replace} with the callsign and the new fingerprint.
+
+The signatures carry a counter, which is the clock of the station in milliseconds, and a receiver
+drops a frame whose counter is not above the last one that it saw from that key. The Pi has no
+clock that runs while it is switched off, so \prog{fartd} keeps its last counter in
+\file{/var/lib/fart/auth-state} over a restart. Leave that file in place, let the Pi set its clock
+with NTP when it has a network, and leave \key{auth.max_skew_s} at 0 (off) unless every
+station of the network has its time from NTP or GNSS. \details{sec:first-pin}

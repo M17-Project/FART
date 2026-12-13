@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-iq-decode in the manual and its man page (gen-reference.py). */
+TOOL("fart-iq-decode", 1, "run the FART PHY receiver over an I/Q capture")
+SYNOPSIS("fart-iq-decode [-p PROFILE] [-r FILE_RATE] [-j] [-f HZ] [-c] [-C DB] [-s CSV] FILE")
+P("@prog{fart-iq-decode} runs the PHY receiver over an I/Q capture of complex float32 samples "
+    "(from @key{test.iq_tap} or @cmd{iqtap}) and prints each burst with its length, CRC result, "
+    "RSSI, SNR, EVM, CFO and frame type, and a summary at the end. It shows whether a recorded "
+    "signal decodes, with which I/Q sense, and at which SNR and carrier offset.")
+TABLE("Option", "Meaning, default", "38mm")
+ROW("@opt{-p}, @opt{--profile} 'PROFILE'",
+    "PHY profile, default profile 1")
+ROW("@opt{-r}, @opt{--rate} 'FILE_RATE'",
+    "sample rate of the file, 1, 2, 4 or 8 times the rate of the profile, default the rate of the"
+    " profile")
+ROW("@opt{-j}, @opt{--conj}",
+    "conjugate the samples (swap the I/Q sense)")
+ROW("@opt{-f}, @opt{--shift} 'HZ'",
+    "shift the signal by HZ before the receiver")
+ROW("@opt{-c}, @opt{--carrier-cancel}",
+    "estimate and remove the carrier of the transmitter")
+ROW("@opt{-C}, @opt{--capture} 'DB'",
+    "give up a burst for one that starts inside it and is DB stronger")
+ROW("@opt{-s}, @opt{--symbols} 'CSV'",
+    "linear profiles: write the equaliser output and the sent symbols of every frame with a good "
+    "CRC")
+ROW("@opt{-h}, @opt{--help}",
+    "print the usage text")
+P("The exit status is 0 after the file, 1 when the file cannot be opened, and 2 for a usage "
+    "error, an unknown profile or a file rate that does not fit.")

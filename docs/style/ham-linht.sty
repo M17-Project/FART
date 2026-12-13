@@ -1,0 +1,287 @@
+% ham-linht.sty: the LinHT handheld (the Retevis C62 housing with the LinHT board), front view, as a
+% TikZ drawing for the FART documents. The shapes were taken from a front
+% photo of the C62 (pixel coordinates of that photo, y pointing down) and the photos of the LinHT
+% board: antenna, SMA of the GNSS antenna in place of the white LED, the volume knob with the power
+% switch, PTT and side button on the left side, the Kenwood jack pair and USB-C on the right side.
+%
+%   \linht[<options>]          the handheld as a picture of its own (a box in the text)
+%   \linhtfront[<options>]     the same inside a tikzpicture whose x and y units are one photo pixel,
+%                              y down, e.g. \begin{tikzpicture}[x=0.13mm,y=-0.13mm]: the body spans
+%                              x 129..405 and y 50..792 there, so callouts can be added next to it
+%   \linhtlabel{coord}{left|right}{x}{y}{text}   a callout with a leader line (in such a picture)
+%
+% Options:
+%   style=line | photo     line: outlines in the palette (default, the posters of "FART explained");
+%                          photo: the dark housing of the field manual
+%   height=<dim>, width=<dim>   size of \linht (default height 60mm; width wins when both are given)
+%   screen=blank           an empty display (default)
+%   screen text={<text>}   text in the 6x12 font of the field UI, centred, lines split by \\
+%   screen text size=<n>   1 (default, 26 characters to a line) or 2 (13 characters, twice as tall)
+%   screen image={<file>}  an image fitted into the display (a screenshot of the field UI)
+%   lcd={<header>}{<content>}   a screen of the field UI drawn with the macros of
+%                          linht-fart-manual/lcd.tex, which the document then has to \input
+%   highlight={<parts>}    parts in amber: antenna, sma, knob, led, display, keys (= green, red, nav,
+%                          p1, p2, keypad), green, red, nav, p1, p2, keypad, ptt, side, jack, usb, body
+%   line width=<dim>       outline of the line style (default 0.3 mm at the size of the manual,
+%                          0.13 mm per photo pixel, and in proportion), the details are thinner
+%   tikz={<options>}       passed to the tikzpicture of \linht (e.g. baseline)
+%
+% Named coordinates: linht-antenna, linht-sma, linht-knob, linht-led, linht-display, linht-green,
+% linht-red, linht-nav, linht-p1, linht-p2, linht-keypad, linht-ptt, linht-side (left edge),
+% linht-jack, linht-usb (right edge).
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{ham-linht}[2026/11/23 the LinHT handheld as a TikZ drawing]
+\RequirePackage{tikz,xstring,graphicx,fontspec}
+% colours of the photo style (the housing), the line style uses the palette of ham-palette.tex
+\definecolor{linhtbody}{RGB}{38,40,44}
+\definecolor{linhtface}{RGB}{24,25,28}
+\definecolor{linhtkey}{RGB}{52,54,58}
+\definecolor{linhtedge}{RGB}{90,93,98}
+\definecolor{linhtlabel}{RGB}{225,228,232}
+% the 6x12 font of the field UI (Terminus, SIL OFL 1.1), in fonts/linht/ next to this file. A document
+% may set \linht@fontdir before it loads the package.
+\directlua{
+  local f = kpse.find_file("ham-linht.sty", "tex")
+  local d = f and f:gsub("[^/]*$", "") or "./"
+  tex.sprint("\string\\providecommand\string\\linht@fontdir{" .. d .. "fonts/linht/}")
+}
+\newfontfamily\linht@screenface{LinHTField6x12.ttf}[Path=\linht@fontdir,Ligatures=NoCommon,WordSpace={1,0,0}]
+
+% ---------------------------------------------------------------- options
+\newif\iflinht@photo
+\def\linht@screen{blank}
+\def\linht@hl{}
+\def\linht@size{1}
+\newlength\linht@lw \setlength\linht@lw{0pt}
+\newlength\linht@height \setlength\linht@height{60mm}
+\newlength\linht@width \setlength\linht@width{0pt}
+\def\linht@tikz{}
+\pgfkeys{/linht/.is family,/linht,
+  style/.is choice,
+  style/line/.code={\linht@photofalse},
+  style/photo/.code={\linht@phototrue},
+  height/.code={\setlength\linht@height{#1}\setlength\linht@width{0pt}},
+  width/.code={\setlength\linht@width{#1}},
+  screen/.is choice,
+  screen/blank/.code={\def\linht@screen{blank}},
+  screen text/.code={\def\linht@screen{text}\def\linht@text{#1}},
+  screen text size/.code={\def\linht@size{#1}},
+  screen image/.code={\def\linht@screen{image}\def\linht@image{#1}},
+  lcd/.code 2 args={\def\linht@screen{lcd}\def\linht@lcdhead{#1}\def\linht@lcdbody{#2}},
+  highlight/.code={\def\linht@hl{#1}},
+  line width/.code={\setlength\linht@lw{#1}},
+  tikz/.code={\def\linht@tikz{#1}},
+}
+% \linht@ifhl{part}{true}{false}: is the part highlighted (the key group "keys" counts for its keys)
+\newcommand\linht@ifhl[3]{%
+  \edef\linht@tmp{,\linht@hl,}\StrDel{\linht@tmp}{ }[\linht@tmp]%
+  \IfSubStr{\linht@tmp}{,#1,}{#2}{%
+    \IfStrEqCase{#1}{{green}{}{red}{}{nav}{}{p1}{}{p2}{}{keypad}{}}[\def\linht@tmp{}]%
+    \IfSubStr{\linht@tmp}{,keys,}{#2}{#3}}}
+
+% ---------------------------------------------------------------- drawing primitives
+% photo style: the old fills of the manual. Line style: outlines in fmink2 on white; a highlighted
+% part is amber (fill fmdiallight, outline fmdialdark), in the photo style it gets an amber outline.
+\tikzset{
+  linht hl/.style={draw=fmdial,line width=0.5mm},
+  % rounded corners that scale with the drawing (the value is for 0.13 mm per photo pixel)
+  linht rc/.code={\pgfmathsetlengthmacro\linht@rc{#1*\linht@scale}\tikzset{rounded corners=\linht@rc}},
+  linhtlab/.style={text=linhtlabel,font=\sffamily\bfseries,inner sep=0},
+}
+% \linht@solid{part}{photo colour}{path options}{path}: a solid part of the housing. In the line
+% style it is stroked twice as wide and then filled, so that parts drawn as one path show the outline
+% of their union only.
+\newcommand\linht@solid[4]{%
+  \iflinht@photo
+    \fill[#2,#3] #4;
+    \linht@ifhl{#1}{\draw[linht hl,#3] #4;}{}%
+  \else
+    \linht@ifhl{#1}{\def\linht@ol{fmdialdark}\def\linht@fl{fmdiallight}}%
+                   {\def\linht@ol{fmink2}\def\linht@fl{white}}%
+    \path[draw=\linht@ol,line width=2\linht@lw,line join=round,#3] #4;
+    \fill[\linht@fl,#3] #4;
+  \fi}
+% \linht@key{part}{path options}{path}: a key or a button
+\newcommand\linht@key[3]{%
+  \iflinht@photo
+    \draw[fill=linhtkey,draw=linhtedge,line width=0.15mm,linht rc=2.2mm,#2] #3;
+    \linht@ifhl{#1}{\draw[linht hl,linht rc=2.2mm,#2] #3;}{}%
+  \else
+    \linht@ifhl{#1}{\draw[fill=fmdiallight,draw=fmdialdark,line width=0.7\linht@lw,linht rc=2.2mm,#2] #3;}%
+                   {\draw[fill=white,draw=fmink2,line width=0.7\linht@lw,linht rc=2.2mm,#2] #3;}%
+  \fi}
+% \linht@union{part}{photo colour}{path options}{path 1}{path 2}: two overlapping solid parts that
+% show one outline in the line style
+\newcommand\linht@union[5]{%
+  \iflinht@photo
+    \fill[#2,#3] #4; \fill[#2,#3] #5;
+    \linht@ifhl{#1}{\draw[linht hl,#3] #4; \draw[linht hl,#3] #5;}{}%
+  \else
+    \linht@ifhl{#1}{\def\linht@ol{fmdialdark}\def\linht@fl{fmdiallight}}%
+                   {\def\linht@ol{fmink2}\def\linht@fl{white}}%
+    \path[draw=\linht@ol,line width=2\linht@lw,line join=round,#3] #4;
+    \path[draw=\linht@ol,line width=2\linht@lw,line join=round,#3] #5;
+    \fill[\linht@fl,#3] #4; \fill[\linht@fl,#3] #5;
+  \fi}
+% \linht@detail{photo options}{path}: thin detail lines (rings, ribs, threads)
+\newcommand\linht@detail[2]{%
+  \iflinht@photo\draw[linhtedge,#1] #2;\else\draw[fmink2,line width=0.45\linht@lw] #2;\fi}
+% \linht@lab{size in pt}{x}{y}{text}: a printed label; the size scales with the drawing (1 at 0.13 mm
+% per photo pixel, the scale of the manual)
+\newcommand\linht@lab[4]{%
+  \pgfmathsetmacro\linht@fs{#1*\linht@scale}%
+  \iflinht@photo\def\linht@lc{linhtlabel}\else\def\linht@lc{fmink2}\fi
+  \node[inner sep=0,text=\linht@lc,font=\sffamily\bfseries\fontsize{\linht@fs pt}{\linht@fs pt}\selectfont]
+    at (#2,#3) {#4};}
+
+% ---------------------------------------------------------------- the front view
+% the scales: \linht@scale = photo pixel / 0.13 mm; \linht@lcdscale for the screen: the active area
+% is 159 photo pixels wide, the lcd environment of lcd.tex draws 48 mm (136.57 pt)
+\newcommand\linht@scales{\pgfpointxy{1}{0}%
+  \pgfmathsetmacro\linht@scale{abs(\pgf@x)/0.36989}%
+  \ifdim\linht@lw=0pt \pgfmathsetlength\linht@lw{0.3mm*\linht@scale}\fi
+  \pgfpointxy{159}{0}\pgfmathsetmacro\linht@lcdscale{abs(\pgf@x)/136.57}}
+\newcommand\linhtfront[1][]{%
+  \begingroup
+  \pgfkeys{/linht,#1}%
+  \linht@scales
+  % antenna: a rubber whip, tapered, with a round tip, the collar and the wider base sleeve
+  \linht@union{antenna}{linhtbody}{}{(199.5,62) circle (11.5)}{(188,62) -- (211,62) -- (222,222) -- (181,222) -- cycle}%
+  \linht@detail{line width=0.1mm}{(190,200) -- (213,200)}%
+  \linht@solid{antenna}{linhtbody}{linht rc=1mm}{(176,218) rectangle (227,258)}%
+  \linht@detail{line width=0.1mm}{(176,240) -- (227,240)}%
+  \linht@solid{antenna}{linhtbody}{linht rc=1.5mm}{(168,252) rectangle (237,296)}%
+  \coordinate (linht-antenna) at (215,140);
+  % GNSS SMA: thread and hex nut
+  \iflinht@photo
+    \fill[linhtedge!70!white] (258,262) rectangle (282,282);
+    \foreach \yy in {265,270,275,280}{\draw[linhtedge,line width=0.1mm] (258,\yy) -- (282,\yy);}
+    \fill[linhtedge] (253,280) rectangle (287,294);
+    \linht@ifhl{sma}{\draw[linht hl] (258,262) -- (258,280) -- (253,280) -- (253,294) -- (287,294)
+      -- (287,280) -- (282,280) -- (282,262) -- cycle;}{}%
+  \else
+    \linht@solid{sma}{}{}{(258,262) rectangle (282,282)}%
+    \foreach \yy in {266,270,274}{\linht@detail{}{(258,\yy) -- (282,\yy)}}%
+    \linht@solid{sma}{}{}{(253,280) rectangle (287,294)}%
+  \fi
+  \coordinate (linht-sma) at (270,268);
+  % volume knob with ribs
+  \linht@solid{knob}{linhtbody}{linht rc=1.2mm}{(305,246) rectangle (380,290)}%
+  \iflinht@photo
+    \foreach \xx in {312,320,...,374}{\draw[linhtedge,line width=0.12mm] (\xx,250) -- (\xx,282);}
+  \else
+    \foreach \xx in {316,328,...,370}{\linht@detail{}{(\xx,252) -- (\xx,280)}}%
+  \fi
+  \coordinate (linht-knob) at (343,262);
+  % body with the side grips
+  \linht@union{body}{linhtbody}{}{[linht rc=3.5mm] (150,285) rectangle (387,792)}%
+    {[linht rc=2mm] (137,345) rectangle (397,610)}%
+  % LED window at the top edge (red TX, green link)
+  \iflinht@photo
+    \fill[linhtedge] (296,298) rectangle (316,305);
+    \fill[red!70!black] (299,299.5) rectangle (305,303.5);
+    \fill[green!60!black] (307,299.5) rectangle (313,303.5);
+    \linht@ifhl{led}{\draw[linht hl] (296,298) rectangle (316,305);}{}%
+  \else
+    \linht@ifhl{led}{\def\linht@ol{fmdialdark}}{\def\linht@ol{fmink2}}%
+    \draw[\linht@ol,line width=0.45\linht@lw] (296,298) rectangle (316,305);
+    \fill[fmalert] (299,299.5) rectangle (305,303.5);
+    \fill[fmtrace] (307,299.5) rectangle (313,303.5);
+  \fi
+  \coordinate (linht-led) at (306,301);
+  % logo plate
+  \iflinht@photo\fill[linhtface,linht rc=1mm] (207,322) rectangle (330,350);\fi
+  \linht@lab{8}{268.5}{336}{LinHT}%
+  % face panel and screen bezel
+  \iflinht@photo
+    \fill[linhtface,linht rc=3mm] (167,365) rectangle (372,780);
+    \fill[black,linht rc=1mm] (181,374) rectangle (357,517);
+    \linht@ifhl{display}{\draw[linht hl,linht rc=1mm] (181,374) rectangle (357,517);}{}%
+  \else
+    \draw[fmink2,line width=0.45\linht@lw,linht rc=3mm] (167,365) rectangle (372,780);
+    \linht@solid{display}{}{linht rc=1mm}{(181,374) rectangle (357,517)}%
+  \fi
+  \linht@screenbody
+  \coordinate (linht-display) at (357,400);
+  % green and red keys, the round key, P1, P2
+  \linht@key{green}{}{(182,532) rectangle (236,557)}%
+  \iflinht@photo\def\linht@gc{green!70!black}\def\linht@rc{red!75!black}\else
+    \def\linht@gc{fmtrace}\def\linht@rc{fmalert}\fi
+  \draw[\linht@gc,line width=0.5mm*\linht@scale,line cap=round] (197,545) -- (221,545);
+  \linht@key{red}{}{(302,532) rectangle (357,557)}%
+  \draw[\linht@rc,line width=0.5mm*\linht@scale,line cap=round] (316,545) -- (326,545) (332,545) -- (342,545);
+  \linht@key{nav}{}{(270,564) circle (34)}%
+  \iflinht@photo
+    \draw[linhtlabel,line width=0.3mm,line cap=round] (262,537) arc (110:70:23) (262,591) arc (250:290:23);
+  \else
+    \draw[fmink2,line width=0.6\linht@lw,line cap=round] (262,537) arc (110:70:23) (262,591) arc (250:290:23);
+  \fi
+  \linht@key{p1}{}{(182,569) rectangle (235,595)}%
+  \linht@lab{7}{208.5}{582}{P1}%
+  \linht@key{p2}{}{(305,569) rectangle (357,595)}%
+  \linht@lab{7}{331}{582}{P2}%
+  \coordinate (linht-green) at (182,545);
+  \coordinate (linht-red) at (330,545);
+  \coordinate (linht-nav) at (295,553);
+  \coordinate (linht-p1) at (182,582);
+  \coordinate (linht-p2) at (345,582);
+  % keypad
+  \foreach \row/\yy in {0/612,1/654,2/695,3/736}{
+    \foreach \col/\xx in {0/182,1/244,2/306}{
+      \linht@key{keypad}{linht rc=1.8mm}{(\xx,\yy) rectangle (\xx+50,\yy+25)}}}%
+  \foreach \t/\xx/\yy in {1/207/624.5,2/269/624.5,3/331/624.5,4/207/666.5,5/269/666.5,6/331/666.5,
+      7/207/707.5,8/269/707.5,9/331/707.5,*/207/748.5,0/269/748.5,\#/331/748.5}{
+    \linht@lab{7}{\xx}{\yy}{\t}}%
+  \coordinate (linht-keypad) at (182,624);
+  % PTT and side button: two flat buttons on the left edge of the grip
+  \linht@key{ptt}{linht rc=0.8mm}{(129,374) rectangle (139,466)}%
+  \linht@key{side}{linht rc=0.8mm}{(130,482) rectangle (139,516)}%
+  \coordinate (linht-ptt) at (129,420);
+  \coordinate (linht-side) at (130,499);
+  % Kenwood jack pair (3.5 and 2.5 mm) on the right edge, under a cover, at the height of the PTT
+  \linht@key{jack}{linht rc=0.8mm}{(395,376) rectangle (405,464)}%
+  \iflinht@photo\fill[linhtface] (400,398) circle (3.2) (400,442) circle (2.6);
+  \else\fill[fmink2] (400,398) circle (3.2) (400,442) circle (2.6);\fi
+  \coordinate (linht-jack) at (405,420);
+  % USB-C on the right edge, under a cover
+  \linht@key{usb}{linht rc=0.6mm}{(395,522) rectangle (403,560)}%
+  \coordinate (linht-usb) at (403,541);
+  \endgroup}
+
+% the content of the display: the active area starts at (190,382) and is 159 x 127 photo pixels
+\newcommand\linht@screenbody{%
+  \IfStrEqCase{\linht@screen}{%
+    {lcd}{\node[inner sep=0,anchor=north west] at (190,382)
+      {\scalebox{\linht@lcdscale}{\begin{lcd}{\linht@lcdhead}\linht@lcdbody\end{lcd}}};}%
+    {text}{\iflinht@photo\def\linht@tc{white}\else\def\linht@tc{fmink}\fi
+      \pgfmathsetmacro\linht@fs{10.2425*\linht@size*\linht@lcdscale}%
+      \node[inner sep=0,align=center,text=\linht@tc,
+        font=\linht@screenface\fontsize{\linht@fs pt}{\linht@fs pt}\selectfont]
+        at (269.5,445.5) {\linht@text};}%
+    {image}{\pgfpointxy{159}{127}\edef\linht@iw{\the\pgf@x}\edef\linht@ih{\the\dimexpr-\pgf@y\relax}%
+      \node[inner sep=0] at (269.5,445.5)
+        {\includegraphics[width=\linht@iw,height=\linht@ih,keepaspectratio]{\linht@image}};}%
+    {blank}{}}}
+
+% \linht[options]: the handheld as a picture of its own, height 60 mm unless height or width is given
+\newcommand\linht[1][]{{%
+  \pgfkeys{/linht,#1}%
+  \ifdim\linht@width>0pt \pgfmathsetlengthmacro\linht@u{\linht@width/276}%
+  \else \pgfmathsetlengthmacro\linht@u{\linht@height/742}\fi
+  \edef\linht@do{\noexpand\begin{tikzpicture}[x=\linht@u,y=-\linht@u,\unexpanded\expandafter{\linht@tikz}]}%
+  \linht@do
+    \linhtfront[#1]%
+  \end{tikzpicture}}}
+
+% \linhtlabel{coordinate}{left|right}{label x}{label y}{text}: a callout with a leader line; the text
+% is set left of label x (left) or right of it (right), width \linhtlabelwidth
+\newlength{\linhtlabelwidth}\setlength{\linhtlabelwidth}{30mm}
+\newcommand{\linhtlabel}[5]{%
+  \IfStrEq{#2}{left}%
+    {\node[anchor=east,align=right,text width=\linhtlabelwidth,inner sep=0.6mm,font=\scriptsize,
+       text=fmink] (lab) at (#3,#4) {#5};}%
+    {\node[anchor=west,align=left,text width=\linhtlabelwidth,inner sep=0.6mm,font=\scriptsize,
+       text=fmink] (lab) at (#3,#4) {#5};}%
+  \fill[fmdial] (#1) circle (0.5mm);
+  \draw[fmdial,line width=0.25mm] (#1) -- (#3,#4);}
+\endinput

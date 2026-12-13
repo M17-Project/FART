@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-field-linkq in the manual and its man page (gen-reference.py). */
+TOOL("fart-field-linkq", 1, "link logic of the LinHT field UI without the display")
+SYNOPSIS("fart-field-linkq [-s SOCKET] [--iface IF] [--ping-cmd CMD] [--peer ADDR]")
+SYNOPSIS("                 [--secs S] [--poll S] [--record]")
+P("@prog{fart-field-linkq} runs the link logic of the field UI without the display. It polls "
+    "@prog{fartd} like the UI, runs the probe ping of the link, and prints one JSON line per poll"
+    " with the link state, the link quality ('GOOD', 'POOR', 'BUSY') and the quantities it comes "
+    "from. It only reads @prog{fartd} and pings, so it can run next to the UI on a unit.")
+TABLE("Option", "Meaning, default", "34mm")
+ROW("@opt{-s}, @opt{--socket} 'PATH'",
+    "control socket, @file{/run/fart/fartd.ctl}")
+ROW("@opt{--iface} 'IF'",
+    "interface for the probe ping, 'radio0'")
+ROW("@opt{--ping-cmd} 'CMD'",
+    "ping program, 'ping'")
+ROW("@opt{--peer} 'ADDR'",
+    "node address of the link peer, else the strongest station heard")
+ROW("@opt{--secs} 'S'",
+    "stop after S seconds, 0 (the default) runs until stopped")
+ROW("@opt{--poll} 'S'",
+    "poll period, 1 s")
+ROW("@opt{--record}",
+    "also print, for each poll, the @prog{fartd} values that the link logic uses")
+P("A usage error gives exit status 2.")

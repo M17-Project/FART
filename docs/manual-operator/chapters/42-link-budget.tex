@@ -1,0 +1,264 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes platform/linht/field-log/link_budget.py (inputs, models, tables) and the PHY tables of "make phy-tables" (fart-phytest profiles, per, cfo, papr).
+\chapter{Link budget}\label{ch:link-budget}
+
+Use the estimated range between two LinHT units for each profile and power level to choose the place
+and the distances of a field test (chapter~\ref{ch:linht-field-test}) before going out, and let the
+field test confirm it. Every number in this appendix is calculated by \prog{link_budget.py}
+(section~\ref{tool:link_budget.py}), which prints the tables again after a change of one of its
+inputs. After a test,
+\prog{field-analyse.py} \opt{--profile} \val{N} \opt{--tx-dbm} \val{P} draws the same model over the
+measured SNR, so you see which model the real link follows and can correct the inputs.
+
+\section{Method}
+
+The model predicts reception when the received power is at least the sensitivity of the receiver:
+
+\begin{code}
+P_rx  = P_tx + G_tx + G_rx - L(d)                 [dBm]
+N     = -174 dBm/Hz + 10 log10(R_s) + NF          [dBm]
+S     = N + (Es/N0)_req + M_impl                  [dBm]
+link closes  <=>  P_rx >= S
+allowed path loss  L_max = P_tx + G_tx + G_rx - S
+\end{code}
+
+R\textsubscript{s} is the symbol rate. The noise calculation uses the symbol rate as its bandwidth
+instead of the occupied bandwidth, because the PHY reports the SNR as a data-aided Es/N0. That is
+the symbol energy divided by the noise power spectral density, which is the SNR in the bandwidth of
+the symbol rate. (Es/N0)\textsubscript{req} is the lowest simulated Es/N0 with a PER of at most
+1\,\% (PER, the share of lost frames) for an MPDU (one MAC frame with its payload) of 256\,bytes, read from \file{build/tables/phy/per_pN.csv}. These files are made
+by \val{make phy-tables} with \prog{fart-phytest} \val{per} in AWGN on a 0.5\,dB grid with 2000
+frames per point. Both profiles send with the LDPC code of 5G NR~\cite{ts38212}, which is the default of
+every profile. On profile 1 the LDPC code alone would allow a lower Es/N0, but at 2.0\,dB the
+simulation loses 1.15\,\% of the frames. Most of them are lost because the receiver misses
+the preamble or the header, so the threshold stays at 2.5\,dB. The convolutional code (\key{profile.code}
+\val{conv}), which every receiver decodes as well, needs 4.0\,dB in the same simulation. NF is the noise
+figure at the antenna port. The T/R switch and the two PE4312 attenuators sit in front of the LNA
+of the SX1255, so their loss adds to the noise figure dB for dB, and so does every dB of attenuator
+setting: 0.5 + 2 x 1.3 + 4.5\,dB gives the 7.6\,dB of the tables. M\textsubscript{impl} is an implementation margin for
+everything that the AWGN simulation does not have.
+
+The budget uses three path loss models, with the distance d and the frequency f:
+
+\begin{description}
+\item[Free space] (Friis~\cite{friis1946}), L = 32.45 + 20 log10(f/MHz) + 20 log10(d/km). It is an upper bound of the
+  range, because it needs a clear first Fresnel zone, which two handhelds at 1.5\,m do not have
+  beyond a few tens of metres.
+\item[Plane earth] (two-ray ground reflection, far-field form), L = 40 log10(d/m) $-$ 20 log10(h\textsubscript{t} h\textsubscript{r}/m\textsuperscript{2}),
+  used where it is larger than free space. It applies beyond the breakpoint
+  4 h\textsubscript{t} h\textsubscript{r} / $\lambda$, which is 13.2\,m for antennas at 1.5\,m and
+  438.1\,MHz. This is the textbook model~\cite{rappaport} for low antennas over flat open ground, for example a field
+  or an airstrip.
+\item[ITU-R P.1411-13, section 4.3.1] \cite{p1411} is a site-general model for two terminals near street level,
+  below the roofs (300 to 3000\,MHz, antenna heights 1.9 to 3\,m, up to 3\,km, based on measurements
+  in two cities of the United Kingdom). It assumes line of sight up to a random corner distance and
+  beyond it no line of sight with L = 9.5 + 45 log10(f/MHz) + 40 log10(d/km) + L\textsubscript{urban},
+  where L\textsubscript{urban} is 0\,dB for a suburb, and a location variability of
+  $\sigma$ = 7\,dB. Its 50\,\% value is the median location, and its 90\,\% value is the loss that 90\,\% of the
+  locations do not exceed, so the link works at about 90\,\% of the places at that distance. It fits
+  a walk with the handheld through a village or a suburb.
+\end{description}
+
+The range is the largest distance on a logarithmic grid from 1\,m to 10\,000\,km at which the link
+closes. Plane earth is capped at the smooth-earth radio horizon 4.12 ($\sqrt{h_t}$ +
+$\sqrt{h_r}$)\,km with k = 4/3, which is 10.1\,km for two antennas at 1.5\,m, and P.1411 at its
+validity limit of 3\,km. Free space is not capped: its table gives the antenna height for which the
+horizon is far enough.
+
+\section{Inputs}\label{sec:lb-inputs}
+
+In the source column \val{ds} stands for the data sheet, \val{meas} for a measurement and
+\val{assume} for an assumption. The assumptions are the weak points of the budget, and the field test
+is there to replace them with numbers.
+
+\begin{tabularx}{\linewidth}{@{}P{30mm}P{14mm}L@{}}
+\toprule
+\hd{Input} & \hd{Value} & \hd{Source}\\
+\midrule
+antenna gain & $-3$\,dBi & assume: the stock short whip with the hand and the body, range $-8$ to 0\,dBi\\
+antenna height & 1.5\,m & assume: the handheld at chest height at both ends\\
+switch loss & 0.5\,dB & assume: the SKY13330 T/R switch and the board in front of the attenuators\\
+attenuator loss & 1.3\,dB & ds: insertion loss of the PE4312 at 0\,dB, typical (1.5\,dB maximum), each of two\\
+SX1255 noise figure & 4.5\,dB & ds: at the highest LNA gain, typical (7\,dB maximum)\\
+implementation margin & 3\,dB & assume: the real receiver against the AWGN simulation, that is the CFO,
+  the I/Q imbalance, the phase noise and the own digital noise of the handheld\\
+TX power & the levels & the power levels of the template (chapter~\ref{ch:txpower}): the PA
+  levels measured on one Rev C, the level \val{-54dBm*} an estimate\\
+\bottomrule
+\end{tabularx}
+
+The data sheet values come from these documents:
+
+\begin{itemize}
+\item Semtech SX1255, rev.\ 3.1 (March 2018)~\cite{sx1255}: TX saturated output +7\,dBm typical (+4\,dBm minimum),
+  TX 1\,dB compression point +5\,dBm typical, receiver noise figure 4.5\,dB typical (7\,dB maximum) at
+  the highest LNA gain and 6.5\,dB at 6\,dB below it, RF input up to 0\,dBm in operation and +6\,dBm
+  absolute maximum, IIP3 $-23$\,dBm typical at the highest LNA gain. The DAC gain is 0 to $-9$\,dB in
+  3\,dB steps and the mixer gain $-37.5$ + 2 x TxMixerGain dB (register TXFE1), plus the digital I/Q
+  amplitude.
+\item pSemi PE4312 (DOC-81482-4.01)~\cite{pe4312}: insertion loss 1.3\,dB typical and 1.5\,dB maximum below
+  1\,GHz, 0 to 31.5\,dB in 0.5\,dB steps.
+\item Guerrilla RF GRF5604 (product information of the distributors)~\cite{grf5604}: 100 to 600\,MHz with an
+  external match, gain 37.5\,dB and output 1\,dB compression point 38\,dBm at 460\,MHz and 5\,V,
+  saturated output 6\,W at 5\,V, digital shutdown.
+\end{itemize}
+
+\section{Receiver}
+
+The sensitivity of every profile at 438.100\,MHz, with the noise figure of 7.6\,dB and the margin
+of 3\,dB, is this:
+
+\begin{tabularx}{\linewidth}{@{}LP{16mm}P{20mm}P{18mm}P{22mm}@{}}
+\toprule
+\hd{Profile} & \hd{R\textsubscript{s}, Bd} & \hd{Es/N0 at PER 1\,\%, dB} & \hd{N in R\textsubscript{s}, dBm} & \hd{Sensitivity with margin, dBm}\\
+\midrule
+1 \val{gmsk-25k-r34} & 20833 & 2.5 & $-123.2$ & $-117.7$\\
+2 \val{qpsk-25k-r34} & 20833 & 5.0 & $-123.2$ & $-115.2$\\
+3 \val{qam16-25k-r12} & 20833 & 8.0 & $-123.2$ & $-112.2$\\
+4 \val{qam16-25k-r34} & 20833 & 11.0 & $-123.2$ & $-109.2$\\
+5 \val{qam64-25k-r34} & 20833 & 17.0 & $-123.2$ & $-103.2$\\
+6 \val{qam256-25k-r34} & 20833 & 23.0 & $-123.2$ & $-97.2$\\
+7 \val{qpsk-110k-r12} & 100000 & 2.5 & $-116.4$ & $-110.9$\\
+8 \val{qpsk-110k-r34} & 100000 & 5.0 & $-116.4$ & $-108.4$\\
+9 \val{qam16-110k-r12} & 100000 & 8.0 & $-116.4$ & $-105.4$\\
+10 \val{qam16-110k-r34} & 100000 & 11.5 & $-116.4$ & $-101.9$\\
+11 \val{qam64-110k-r34} & 100000 & 17.0 & $-116.4$ & $-96.4$\\
+12 \val{qam64-110k-r56} & 100000 & 18.5 & $-116.4$ & $-94.9$\\
+13 \val{qam256-110k-r34} & 100000 & 22.5 & $-116.4$ & $-90.9$\\
+\bottomrule
+\end{tabularx}
+
+Profile 1 (GMSK~\cite{murota1981}, 20.8\,kBd, LDPC code of rate 3/4) is 9.3\,dB more sensitive than profile 8
+(QPSK, 100\,kBd, LDPC code of rate 3/4), with 6.8\,dB from the bandwidth and 2.5\,dB from the Es/N0,
+and in exchange profile 8 carries about 8.6 times the net rate. The range tables below give these
+two profiles. The frequency is the centre of the digital segment of IARU Region~1
+(section~\ref{sec:op-on-air}), which the 110\,kHz class fills.
+
+\section{Expected range}
+
+The first table gives the distance at which the link still closes at a PER of 1\,\%, with the
+antennas 1.5\,m above the ground at both ends. This is the case of two operators with handhelds on flat
+ground or in a suburb. The last column is the received power at 1.2\,m in free space, but at 1.2\,m
+(1.75 wavelengths) the antennas are in the near field of each other, so it gives only an order of
+magnitude.
+
+\begin{tabularx}{\linewidth}{@{}P{12mm}P{14mm}P{11mm}P{11mm}LLLP{17mm}@{}}
+\toprule
+\hd{Profile} & \hd{Level} & \hd{TX, dBm} & \hd{Loss, dB} & \hd{Plane earth} & \hd{P.1411, 50\,\%} & \hd{P.1411, 90\,\%} & \hd{RX at 1.2\,m, dBm}\\
+\midrule
+1 & \val{-54dBm*} & $-54.0$ & 57.7 & 42\,m & 42\,m & 12\,m & $-86.9$\\
+1 & 50\,mW & +17.0 & 128.7 & 2.5\,km & 1.0\,km & 608\,m & $-15.9$\\
+1 & 100\,mW & +20.0 & 131.7 & 2.9\,km & 1.2\,km & 721\,m & $-12.9$\\
+1 & 500\,mW & +27.0 & 138.7 & 4.4\,km & 1.8\,km & 1.1\,km & $-5.9$\\
+1 & 1\,W & +30.0 & 141.7 & 5.2\,km & 2.1\,km & 1.3\,km & $-2.9$\\
+1 & 2\,W & +33.0 & 144.7 & 6.2\,km & 2.6\,km & 1.5\,km & +0.1\\
+1 & 3\,W & +34.8 & 146.5 & 6.9\,km & 2.8\,km & 1.7\,km & +1.9\\
+8 & \val{-54dBm*} & $-54.0$ & 48.4 & 14\,m & 14\,m & 4\,m & $-86.9$\\
+8 & 50\,mW & +17.0 & 119.4 & 1.4\,km & 596\,m & 355\,m & $-15.9$\\
+8 & 100\,mW & +20.0 & 122.4 & 1.7\,km & 706\,m & 422\,m & $-12.9$\\
+8 & 500\,mW & +27.0 & 129.4 & 2.6\,km & 1.1\,km & 631\,m & $-5.9$\\
+8 & 1\,W & +30.0 & 132.4 & 3.1\,km & 1.3\,km & 750\,m & $-2.9$\\
+8 & 2\,W & +33.0 & 135.4 & 3.6\,km & 1.5\,km & 892\,m & +0.1\\
+8 & 3\,W & +34.8 & 137.2 & 4.0\,km & 1.7\,km & 991\,m & +1.9\\
+\bottomrule
+\end{tabularx}
+
+The level \val{-54dBm*} is an estimate of the leakage through the disabled PA (section~\ref{sec:lb-inputs}).
+
+The second table gives the largest range with a line of sight, that is in free space with the same
+whip antennas, and the height above the terrain that both antennas need so that the radio
+horizon (k = 4/3) reaches that far: $h = (d / 8.24\,\mathrm{km})^2$ in metres. The range assumes a
+clear first Fresnel zone over the whole path. At 100\,km and 438\,MHz its radius is 130\,m in the
+middle, so a real path does not reach this limit.
+
+\begin{tabularx}{\linewidth}{@{}P{14mm}P{16mm}P{16mm}LL@{}}
+\toprule
+\hd{Profile} & \hd{Level} & \hd{Loss, dB} & \hd{Free space} & \hd{Height of both antennas}\\
+\midrule
+1 & \val{-54dBm*} & 57.7 & 42\,m & 1.5\,m\\
+1 & 50\,mW & 128.7 & 148\,km & 324\,m\\
+1 & 100\,mW & 131.7 & 209\,km & 643\,m\\
+1 & 500\,mW & 138.7 & 468\,km & 3.2\,km\\
+1 & 1\,W & 141.7 & 661\,km & 6.4\,km\\
+1 & 2\,W & 144.7 & 935\,km & 12.9\,km\\
+1 & 3\,W & 146.5 & 1149\,km & 19.4\,km\\
+8 & \val{-54dBm*} & 48.4 & 14\,m & 1.5\,m\\
+8 & 50\,mW & 119.4 & 50.8\,km & 38\,m\\
+8 & 100\,mW & 122.4 & 71.5\,km & 75\,m\\
+8 & 500\,mW & 129.4 & 160\,km & 378\,m\\
+8 & 1\,W & 132.4 & 226\,km & 755\,m\\
+8 & 2\,W & 135.4 & 320\,km & 1.5\,km\\
+8 & 3\,W & 137.2 & 393\,km & 2.3\,km\\
+\bottomrule
+\end{tabularx}
+
+\section{How to read it}
+
+The model to use depends on the place of the test:
+
+\begin{itemize}
+\item A line of sight from a hill, a tower or across a valley follows free space as long as the
+  first Fresnel zone stays clear. The range is then set by the height of the sites and by the
+  terrain between them, not by the power. A handheld on the ground sees only 10.1\,km to the
+  horizon, so the free space ranges of hundreds of kilometres need both stations high above the
+  terrain between them.
+\item Flat open ground with both handhelds at chest height follows plane earth. Profile 1 reaches
+  about 2.9\,km at 100\,mW and about 7\,km at 3\,W.
+\item A walk through a village or a suburb follows P.1411. Profile 1 at 3\,W reaches about 1.7\,km
+  at 90\,\% of the places and 2.8\,km at the median place.
+\item The levels without the PA are for a desk or a cable, because even in free space they reach
+  only a few tens of metres.
+\end{itemize}
+
+Two more things affect the tables. The linear profiles have a mean power 5 to 8\,dB below that of
+GMSK at the same level (section~\ref{sec:hw-levels}), and the table does not count this loss for
+profile 8. In free space each 6\,dB doubles the distance, while with plane earth and P.1411 without
+line of sight (40\,dB per decade) it multiplies the distance by only 1.41, so going from 100\,mW to
+3\,W (14.8\,dB) gives 2.3 times the range on the ground.
+
+The first long link of FART checks the free space table. Two LinHT units at the 2\,W level, with Yagi
+antennas of about 8 and 9.5\,dBi, connected a lookout tower near Brno and a mountain top in Lower
+Austria 162\,km apart. It was a short experiment on 437.000\,MHz, inside the satellite segment of
+IARU Region~1, which the operating advice of section~\ref{sec:op-on-air} says to avoid for regular
+use. The antennas add 23.5\,dB to the budget of the whips, so profile 1 allowed a
+loss of 168\,dB. Free space over 162\,km at 437\,MHz loses only 129\,dB. The receivers measured
+about 14\,dB more Es/N0 than profile 1 needs, so the real path lost about 25\,dB more than free space
+(terrain in the Fresnel zone, cables, pointing of the antennas). By the table, 162\,km needs both
+antennas about 390\,m above the terrain between them, which the two hills gave.
+
+\section{Uncertainty}
+
+Treat each range as correct within a factor of 2. The main uncertain terms, in dB, and what they do
+to the range at 40\,dB per decade are these:
+
+\begin{tabularx}{\linewidth}{@{}LP{22mm}P{34mm}@{}}
+\toprule
+\hd{Term} & \hd{Range, dB} & \hd{Effect on the range}\\
+\midrule
+antenna gain at both ends (hand, body, polarisation) & $-10$ to +6 & x0.56 to x1.4\\
+leakage through the disabled PA (the loss of 53\,dB is an estimate) & $-10$ to +15 & x0.56 to x2.4 (free space x0.3 to x5.6)\\
+own noise of the handheld (SoC, display, DC/DC converters) at the receiver & 0 to +10 & x1 to x0.56\\
+spread of the noise figure (SX1255 up to 7\,dB, attenuator up to 1.5\,dB) & 0 to +3 & x1 to x0.84\\
+location variability (P.1411, $\sigma$ = 7\,dB) & $\pm$9 at 10 and 90\,\% & in the table\\
+implementation margin & 0 to +6 & x1.2 to x0.84\\
+\bottomrule
+\end{tabularx}
+
+Three things are outside the budget, and each of them can break the link at any distance:
+
+\begin{enumerate}
+\item The carrier frequency offset. The TCXO is an ECS-TXO-20CSMV4-320-AY (32\,MHz) with a tolerance
+  of $\pm$1\,ppm and a stability of $\pm$0.5\,ppm (distributor data), so two units can differ by up
+  to about 3\,ppm, which is 1.3\,kHz at 438\,MHz. That is well inside the tolerance of every profile
+  (section~\ref{sec:hw-freq}), but check the CFO on the bench first. The PHY reports it per frame,
+  and \val{Tune to it} in the PEER view corrects it.
+\item Overload. At 1.2\,m the 100\,mW level gives about $-13$\,dBm and the 3\,W level about +2\,dBm
+  at the receiver, while the SX1255 works up to 0\,dBm and is destroyed above +6\,dBm. A strong signal
+  blocks the LNA long before that, too, because its IIP3 at the highest gain is $-23$\,dBm. Keep the
+  received power below about $-40$\,dBm at 0\,dB attenuation, with the attenuators (up to 63\,dB with
+  both) and with distance.
+\item Saturation of the SNR estimate. Near the other unit the measured SNR stops growing because of
+  the phase noise, the I/Q imbalance and the ADC, so the prediction can be compared with the
+  measurement only where the measured SNR is below about 25 to 30\,dB.
+\end{enumerate}
+

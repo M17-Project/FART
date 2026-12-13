@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-rpi-ctl in the manual and its man page (gen-reference.py). */
+TOOL("fart-rpi-ctl", 8, "RF path helper of fartd on the Raspberry Pi with the SX1255 HAT")
+SYNOPSIS("fart-rpi-ctl --freq HZ [OPTIONS]")
+P("@prog{fart-rpi-ctl} is the RF path helper of the Raspberry Pi with the SX1255 HAT "
+    "(@see{ch:rpi}), and @prog{fartd} starts it with @key{radio.ctl_cmd}. It speaks the protocol "
+    "of @prog{fart-linht-ctl} for the parts that the HAT has: the SX1255 on @file{/dev/spidev0.0}"
+    " with its reset on GPIO25, the frequency, the stream rate, the gains, the transmit and "
+    "receive state, mute and the bursts it observes through the RF loop-back of the SX1255 for "
+    "the online TX DC calibration and the die temperature (@cmd{tx observe}). The HAT has no PA, no T/R"
+    " switch and no attenuators, so the helper ends with exit status 2 on @opt{--pa-allow} and "
+    "answers a level with the PA and 'atten' with an error.")
+TABLE("Option", "Meaning, default", "36mm")
+ROW("@opt{--freq} 'HZ'",
+    "carrier for RX and TX (zero IF), 400 to 510 MHz")
+ROW("@opt{--ppm} 'PPM'",
+    "reference correction, 0")
+ROW("@opt{--rate} 'KHZ'",
+    "SX1255 stream rate 125, 250 or 500 kS/s, 250")
+ROW("@opt{--lna} 'DB', @opt{--pga} 'DB'",
+    "RX gains, LNA 0 to 48 dB and PGA 0 to 30 dB, 24 and 24")
+ROW("@opt{--dac} 'DB', @opt{--mix} 'DB'",
+    "TX gains at the start, -9 and -37.5 dB, until @prog{fartd} sets the level of "
+    "@key{txpower.levels}")
+ROW("@opt{--tx-allow}",
+    "accept 'tx', without it the helper receives only")
+ROW("@opt{--tx-min-hz} 'HZ', @opt{--tx-max-hz} 'HZ'",
+    "the allowed range of the signal for 'tx'")
+ROW("@opt{--tx-bw-hz} 'HZ'",
+    "occupied bandwidth of the signal around the carrier (@prog{fartd} puts in %b), 0")
+ROW("@opt{--max-tx-ms} 'MS'",
+    "longest transmit state, 1500")
+ROW("@opt{--rx-on-in-tx}",
+    "keep the receiver on in transmit state, for @prog{fart-alsa-tat loop}")
+ROW("@opt{--rt-prio} 'N'",
+    "SCHED_FIFO priority 1 to 99, off")
+ROW("@opt{--bench}",
+    "measure the parts of a T/R change at the start, without a transmission")
+ROW("@opt{--spi} 'DEV', @opt{--spi-hz} 'HZ'",
+    "@file{/dev/spidev0.0}, 4 MHz")
+ROW("@opt{--gpiochip} 'DEV', @opt{--reset-line} 'N'",
+    "@file{/dev/gpiochip0}, 25")

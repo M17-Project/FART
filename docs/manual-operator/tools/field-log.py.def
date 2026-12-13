@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of field-log.py in the manual and its man page (gen-reference.py). */
+TOOL("field-log.py", 8, "field logger of the LinHT")
+SYNOPSIS("field-log.py [--dir DIR] [--run-dir DIR] run [options]")
+SYNOPSIS("field-log.py [--dir DIR] [--run-dir DIR] event [--src SRC] TYPE [KEY=VALUE...]")
+SYNOPSIS("field-log.py [--dir DIR] [--run-dir DIR] status")
+P("@prog{field-log.py} is the field logger, which @prog{fart-field-log.service} runs next to "
+    "@prog{fartd}. Every period it takes one sample of the @prog{fartd} state (the answer to "
+    "@cmd{all}), the GNSS from @prog{linht-gnssd}, the battery from @prog{linht-chargerd} and the"
+    " CPU temperature, and it records every frame of the @prog{fartd} monitor. Each start makes a"
+    " new session directory, whose files are described in @see{ch:linht-files}. 'event' appends "
+    "one event to the current session, and 'status' prints @file{status.json}.")
+TABLE("Option", "Meaning, default", "34mm")
+ROW("@opt{--dir} 'DIR'",
+    "base directory of the sessions, @file{/var/lib/fart-field}")
+ROW("@opt{--run-dir} 'DIR'",
+    "directory of @file{status.json}, @file{/run/fart-field}")
+ROW("@opt{--period} 'S'",
+    "sample period, 5 s")
+ROW("@opt{--count} 'N'",
+    "stop after N samples (tests), 0 for no limit")
+ROW("@opt{--socket} 'PATH'",
+    "control socket of @prog{fartd}, @file{/run/fart/fartd.ctl}")
+ROW("@opt{--ini} 'FILE'",
+    "@file{fartd.ini}, for the callsign of the session name, @file{/etc/fart/fartd.ini}")
+ROW("@opt{--callsign} 'CALL'",
+    "callsign for the session name instead")
+ROW("@opt{--label} 'TEXT'",
+    "free text, stored in @file{meta.json}")
+ROW("@opt{--gnss} 'SRC'",
+    "'dbus' (@prog{linht-gnssd}, the default), 'none', or an NMEA file or pty")
+ROW("@opt{--busctl} 'PATH'",
+    "@prog{busctl} for the D-Bus properties of both daemons, 'none' for no D-Bus")
+ROW("@opt{--thermal} 'DIR'",
+    "thermal directory in sysfs for the CPU temperature, @file{/sys/class/thermal}, or 'none'")
+ROW("@opt{--monitor} 'HOST:PORT'",
+    "UDP address of the @prog{fartd} monitor, '127.0.0.1:17017', or 'none'")
+ROW("@opt{--forward} 'HOST:PORT'",
+    "send a copy of each monitor datagram on, for Wireshark")
+ROW("@opt{--src} 'SRC'",
+    "'event': the source written with the event, 'cli'")
+P("The logger stops on 'SIGTERM', writes its 'stop' record and syncs the files. An error of the"
+    " file system ends it with exit status 1.")
+P("A value that the logger cannot read is 'null' in the sample, and the state of a daemon that "
+    "is not on the bus is 'no daemon'. Any program can add an event to the current session. It "
+    "appends one JSON object as one line to @file{/var/lib/fart-field/current/events.jsonl} with "
+    "a single 'write()' on a descriptor opened with 'O_APPEND', shorter than 4 KiB, with at least"
+    " the keys 'time' (UTC, ISO 8601), 'src' and 'type'. One write of that size is never mixed "
+    "with the lines of other writers. From the shell the subcommand 'event' does it:")
+CODE("field-log.py event mark step=3 note=@q{PA low, 100 m}")
+CODE("field-log.py event --src ui ping_result peer=N1CALL sent=10 received=9 rtt_ms=180")
+P("A power cut leaves at most one cut line at the end of a file, and @prog{field-analyse.py} "
+    "skips it. The logger maps the D-Bus properties of the two daemons to the keys of its "
+    "samples:")
+TABLE("Logger key", "Property of @prog{linht-gnssd}", "50mm")
+ROW("'fix', 'fix_type', 'health'",
+    "'Valid', 'Fix' ('none', '2D', '3D'), 'Health'")
+ROW("'lat', 'lon', 'alt_m', 'speed_mps'",
+    "'Latitude', 'Longitude', 'Altitude', 'Speed', with a fix only")
+ROW("'sats', 'sats_view', 'sats_tracked'",
+    "'SatellitesUsed', 'SatellitesInView', 'SatellitesTracked'")
+ROW("'hdop', 'pdop', 'cno_best', 'cno_mean'",
+    "'Hdop', 'Pdop', 'CnoBest', 'CnoMean' (dB-Hz)")
+ROW("'utc', 'utc_ts'",
+    "'UtcTime' while 'TimeValid'")
+ROW("'age_s', 'sentences', 'bad_checksum'",
+    "'DataAgeSec', 'Sentences', 'ChecksumErrors'")
+TABLE("Logger key", "Property of @prog{linht-chargerd}", "50mm")
+ROW("'vbat_v', 'ibat_a', 'vbus_v', 'ibus_a', 'vsys_v'",
+    "'BatteryVoltage', 'BatteryCurrent' (positive while charging), 'UsbVoltage', 'UsbCurrent', "
+    "'SystemVoltage'")
+ROW("'tdie_c'",
+    "'DieTemperature'")
+ROW("'soc_pct', 'soc_source'",
+    "'StateOfChargePercent', 'StateOfChargeSource' ('counter' or 'voltage')")
+ROW("'state', 'charge_status', 'charging'",
+    "'State', 'ChargeStatus', and the charge phase in words")
+ROW("'quiet', 'quiet_holders', 'quiet_blocked'",
+    "'Quiet', 'QuietHolders', 'QuietBlockedReason'")
+ROW("'pbat_w', 'pbat_avg1m_w', 'pbat_avg10m_w', 'pbat_avg60m_w'",
+    "'BatteryPower' and its averages over 1, 10 and 60 min")
+ROW("'run_time_s', 'time_to_full_s', 'on_battery_s', 'energy_wh'",
+    "'RunTimeRemainingSec', 'TimeToFullSec', 'OnBatterySec', 'EnergyRemainingWh'")
+ROW("'capacity_learned_wh', 'capacity_reliable', 'soh_pct', 'cycles'",
+    "'CapacityLearnedWh', 'CapacityReliable', 'StateOfHealthPercent', 'EquivalentCycles'")
+ROW("'faults', 'adc_age_s', 'power_good'",
+    "'Faults', 'MeasurementAgeSec', 'UsbPresent'")
+P("The state of charge is an estimate of @prog{linht-chargerd}. After a full charge it comes "
+    "from the energy counter of the daemon ('counter'), and before that from a voltage table "
+    "('voltage'), which is less exact under load.")

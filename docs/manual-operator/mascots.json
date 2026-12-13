@@ -1,0 +1,5 @@
+[
+ {"name": "greet-ok5vas", "pose": "wave", "facing": "right", "say": "OK5VAS: Ahoj!"},
+ {"name": "greet-oe3anc", "pose": "wave", "facing": "left", "say": "OE3ANC: Servus!"},
+ {"name": "greet-sp5wwp", "pose": "wave", "facing": "left", "say": "SP5WWP: Cześć!"}
+]

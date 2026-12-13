@@ -1,0 +1,38 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% FART sticker files: the logo with Mr. Nibble, one page per file, each page cropped to the sticker.
+% `make brand` turns the pages into build/brand/fart-sticker[-dark|-badge|-badge-dark|-nibble-<pose>].{pdf,svg,png} (as the sticker
+% looks after cutting) and fart-sticker[-dark|-badge|-badge-dark|-nibble-<pose>]-print.pdf (2 mm bleed, cut line in the spot colour
+% CutContour).
+% Page order must match docs/brand/build.sh. The figures come from nibble.json (build.sh), the macro
+% \nibblesticker from docs/style/packet/sticker.tex, \nibblebadge from sticker-badge.tex.
+\documentclass[11pt,a4paper,oneside]{article}
+\usepackage{ham-base}
+\providecommand\figdir{}
+\hypersetup{pdftitle={FART sticker},pdfcreator={},pdfproducer={}}
+\makeatletter\input{packet/sticker.tex}\input{sticker-badge.tex}\input{sticker-square.tex}\makeatother
+
+% \exportpage{content}: ship one page cut exactly to the content (the bounding box of the sticker)
+\newcommand\exportpage[1]{{%
+  \setbox0\hbox{#1}%
+  \pagewidth=\wd0 \pageheight=\dimexpr\ht0+\dp0\relax
+  \hoffset=-1in \voffset=-1in
+  \shipout\hbox{\box0}}}
+
+\begin{document}
+\exportpage{\nibblesticker{\figdir nibble-sticker.pdf}}
+\exportpage{\nibblesticker[dark,nibble drop=0.85mm]{\figdir nibble-sticker-dark.pdf}}
+\exportpage{\nibblesticker[print]{\figdir nibble-sticker.pdf}}
+\exportpage{\nibblesticker[print,dark,nibble drop=0.85mm]{\figdir nibble-sticker-dark.pdf}}
+\exportpage{\nibblebadge{\figdir nibble-badge.pdf}}
+\exportpage{\nibblebadge[print]{\figdir nibble-badge.pdf}}
+\exportpage{\nibblebadge[dark]{\figdir nibble-badge-dark.pdf}}
+\exportpage{\nibblebadge[print,dark]{\figdir nibble-badge-dark.pdf}}
+\exportpage{\nibblesquare{\figdir nibble-square-wave.pdf}}
+\exportpage{\nibblesquare[print]{\figdir nibble-square-wave.pdf}}
+\exportpage{\nibblesquare{\figdir nibble-square-dash-dust.pdf}}
+\exportpage{\nibblesquare[print]{\figdir nibble-square-dash-dust.pdf}}
+\exportpage{\nibblesquare{\figdir nibble-square-puffed.pdf}}
+\exportpage{\nibblesquare[print]{\figdir nibble-square-puffed.pdf}}
+\exportpage{\nibblesquare{\figdir nibble-square-crc-error.pdf}}
+\exportpage{\nibblesquare[print]{\figdir nibble-square-crc-error.pdf}}
+\end{document}

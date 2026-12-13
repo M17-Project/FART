@@ -1,0 +1,50 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against platform/rpi-sx1255/package/install.sh (options, callsign check, overlay, the
+% messages at the end), scripts/release.py (ASSETS: the file names on the release page) and
+% platform/rpi-sx1255/systemd/fart-web.service (port 8017).
+\section{Install on the Pi}\label{gs:install}
+
+\FART{} is installed from one file, the installer \file{fart-rpi-sx1255-VERSION-aarch64.run}, which
+holds the programs, the web UI, the device tree overlay of the HAT and the configuration templates.
+Download it from the Releases page of \val{github.com/M17-Project/FART} and check it against
+\file{SHA256SUMS} as \mref{sec:rpi-install} shows.
+
+Then put the HAT on the Pi while the Pi is switched off, connect the antenna or the dummy load,
+switch the Pi on and copy the installer to it. Here the Pi has the default name \val{raspberrypi}
+and the user \val{pi}, and the callsign of the operator is N0CALL:
+
+\begin{code}
+scp fart-rpi-sx1255-*-aarch64.run pi@raspberrypi.local:
+ssh pi@raspberrypi.local
+sudo sh fart-rpi-sx1255-*-aarch64.run --callsign N0CALL
+\end{code}
+
+The installer checks first that it runs on a supported Pi with a 64-bit system and that its own
+files are intact, and it stops with a message at the first check that fails, before it changes
+anything. Then it installs the few packages that a fresh Raspberry Pi OS Lite may lack, puts the
+programs into \file{/opt/fart}, writes the configuration into \file{/etc/fart}, makes the station key
+(the Ed25519 key with which the station signs its control frames, chapter~\ref{gs:keys}) and starts
+two services: \prog{fartd}, the station daemon, and \prog{fart-web}, the web UI. Without
+\opt{--callsign} the placeholder N0CALL stays in the configuration, and you set your callsign in the
+web UI before you transmit.
+
+When the ID EEPROM of the HAT does not load the overlay, the installer adds the line
+\val{dtoverlay=sx1255-hat} to \file{/boot/firmware/config.txt} and asks you to reboot, because the
+sound card of the HAT appears only after a reboot. In that case run \prog{sudo reboot}, and both
+services start after it. At the end the installer prints the address of the web UI:
+
+\begin{code}
+fart-install: FART VERSION installed
+fart-install: web UI: http://192.168.1.50:8017/
+\end{code}
+
+Open this address in a browser on your PC or your phone. The page shows the callsign of the station
+at the top and a row of states under it: whether \prog{fartd} runs, the carrier and the profile, the
+transmitter, the channel, the role and the number of stations heard. The transmitter starts switched
+off, so a new station only listens until you switch it on.
+
+\webshot{web-status.png}{\linewidth}{The status page of the web UI. The values come from a test
+program that stands in for \prog{fartd}, and the stations N1CALL, N2CALL and N3CALL are invented.}
+
+A newer version is installed in the same way, and the installer keeps your configuration.
+\details{sec:rpi-install}

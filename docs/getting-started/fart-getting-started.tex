@@ -1,0 +1,89 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% FART, getting started: the short guide for a radio amateur who has never heard of FART. Build from
+% the repository root: `make getting-started` -> build/getting-started/fart-getting-started.pdf. It
+% is built after the operator's manual, because it names sections of the manual with real cross
+% references (xr-hyper reads the .aux file of the manual) and shows the screens of the LinHT field
+% UI that the manual build draws. build.sh fails on a reference that the manual does not have.
+% The screenshots of the web UI in images/ are made by web-screens.py and stored in the repository.
+\documentclass[a4paper,10pt]{article}
+\providecommand\manualaux{../../build/manual/work/fart-operator-manual}
+\providecommand\screendir{../../build/manual/screens/}
+\providecommand\manualversion{}
+\providecommand\manualdate{}
+% xr-hyper before hyperref, which ham-base loads
+\RequirePackage{xr-hyper}
+\usepackage[serif]{ham-report}
+\makeatletter\providecommand\linht@fontdir{../style/fonts/linht/}\makeatother
+\usepackage{ham-linht}
+\usepackage{fart-manual}
+\docdate{\manualdate}
+\docversion{\manualversion}
+\dockicker{\FART{} \textperiodcentered{} Fast Amateur Radio Transport}
+\doctitle{Getting started}
+\docsubtitle{A first link with a Raspberry Pi, and how FART works}
+\docauthor{Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP}
+\doclogo{fart}
+\docfooter{\FART{} getting started}
+\AtBeginDocument{\hypersetup{pdftitle={FART, getting started},
+  pdfauthor={Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP},
+  pdfsubject={A first link with FART, Fast Amateur Radio Transport, and how it works}}}
+\emergencystretch=2em
+
+% ------------------------------------------------------------------ the operator's manual
+% The labels of the manual get the prefix "man:". A link opens fart-operator-manual.pdf in the same
+% folder, as on the release page, and on paper the section number is enough.
+\externaldocument[man:]{\manualaux}[fart-operator-manual.pdf]
+\newcommand\mref[1]{section~\ref{man:#1} of the operator's manual}
+\newcommand\mchap[1]{chapter~\ref{man:#1} of the operator's manual}
+\newcommand\details[1]{Details are in \mref{#1}.}
+\newcommand\detailsch[1]{Details are in \mchap{#1}.}
+
+% ------------------------------------------------------------------ structure
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{1}
+\let\gssection\section
+\renewcommand\section{\needspace{6\baselineskip}\gssection}
+\renewcommand\part[1]{\clearpage\addcontentsline{toc}{part}{#1}%
+  {\noindent\sffamily\bfseries\large\color{fmdialdark}\MakeUppercase{#1}\par}\medskip}
+\makeatletter
+\renewcommand\l@part[2]{\addvspace{3mm}{\sffamily\bfseries\color{fmdialdark}\MakeUppercase{#1}\par}\nobreak}
+\makeatother
+
+% a screenshot of the web UI: \webshot{file in images/}{width}{caption}
+\newcommand\webshot[3]{\par\medskip\noindent\begin{minipage}{\linewidth}\centering
+  {\setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.3mm}\fcolorbox{fmink2}{white}{%
+  \includegraphics[width=#2]{images/#1}}}\par
+  \vspace{1.5mm}{\capt{#3}\par}\end{minipage}\par\medskip}
+% two screens of the field UI side by side: \screenpair{name}{caption}{name}{caption}
+\newcommand\screenpair[4]{\par\noindent\begin{minipage}[t]{0.49\linewidth}\screen{#1}{#2}\end{minipage}%
+  \hfill\begin{minipage}[t]{0.49\linewidth}\screen{#3}{#4}\end{minipage}\par}
+
+\begin{document}
+\makeheader
+
+\notebox{This guide covers the software version printed in the footer. The text is under the
+Creative Commons Attribution 4.0 International licence. The operator's manual of the same version
+is the full reference, and the guide names its sections where you find the details.}
+
+\tableofcontents
+
+\input{chapters/00-introduction}
+\part{Quick start}
+\input{chapters/10-what-you-need}
+\input{chapters/11-install}
+\input{chapters/12-first-link}
+\input{chapters/13-linht}
+\part{Quick learn}
+\input{chapters/20-what-fart-is}
+\input{chapters/21-profiles}
+\input{chapters/22-channel-access}
+\input{chapters/23-roles}
+\input{chapters/24-keys}
+\input{chapters/25-reliable-link}
+\input{chapters/26-on-the-air}
+\input{chapters/27-web-ui}
+\input{chapters/28-troubleshooting}
+\input{chapters/29-read-on}
+\section{References}\label{gs:references}
+\printbibliography[heading=none]
+\end{document}

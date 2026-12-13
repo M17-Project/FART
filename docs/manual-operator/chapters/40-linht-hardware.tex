@@ -1,0 +1,351 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes the LinHT hardware as FART uses it: platform/linht/ctl (fart-linht-ctl), src/radio/alsa.c, src/daemon (txobs.c, radio_sel.c, config.c txpower estimate), lib/otxcal, src/mac/mac.c (intervals), platform/linht/patest, platform/linht/configs/fartd.ini and the source build with fart-mode install.
+\chapter{The LinHT hardware}\label{ch:linht-hardware}
+
+The LinHT is the open 70\,cm handheld of the M17 Project, and it was the first radio on which
+\FART{} ran over the air. This chapter describes the hardware interfaces of the Rev B and the Rev C,
+the programs that control them, the transceiver, the PA and the timing limits of a turnaround, and
+how to build \FART{} on the unit itself. You need it mainly when a measurement or a fault leads below
+the field UI.
+
+\section{Parts}
+
+The parts that \FART{} uses are listed in the following table with the interface through which
+the unit reaches them:
+
+\begin{tabularx}{\linewidth}{@{}P{24mm}P{44mm}L@{}}
+\toprule
+\hd{Part} & \hd{Device} & \hd{Interface on the unit}\\
+\midrule
+SoC & NXP i.MX93, two Cortex-A55 cores & Linux of the LinHT image\\
+Transceiver & Semtech SX1255, zero IF, 32\,MHz TCXO & SPI \file{/dev/spidev0.0}, I/Q over SAI as
+  ALSA \val{hw:SX1255,0} (capture) and \val{hw:SX1255,1} (playback), reset line on
+  \file{gpiochip0}\\
+T/R switch & SKY13330 & GPIO through liblinht-ctrl\\
+RX attenuators & two pSemi PE4312 in front of the LNA, 0 to 31.5\,dB each in 0.5\,dB steps & GPIO
+  through liblinht-ctrl\\
+External PA & Guerrilla RF GRF5604, gain about 37\,dB, up to about 5\,W (4.5\,W CW measured on a
+  Rev B) & enable line GPIO3\_IO25 (\file{gpiochip1} line 25)\\
+Charger & TI BQ25792, two-cell battery & I2C \file{/dev/i2c-2}, address 0x6b, owned by
+  \prog{linht-chargerd}\\
+GNSS & Quectel LG77L & UART \file{/dev/ttyLP2}, owned by \prog{linht-gnssd}\\
+RTC & AB1805, battery backed & \file{/dev/rtc1}\\
+Display & 160 x 128 pixels & DRM\\
+Keypad & matrix keypad with PTT and side button & evdev device \val{matrix-keypad}\\
+LEDs & green (link), red (transmitter) & green on GPIO2\_IO04, both through liblinht-ctrl\\
+Speaker & & ALSA card 0\\
+USB-C & USB network gadget & \val{usb0}\\
+\bottomrule
+\end{tabularx}
+
+\FART{} itself runs on both revisions, while the installer supports only the Rev C, because the
+Rev B runs a different image. On a Rev B you build and install \FART{} by hand, as
+\file{platform/linht/docs/README.md} of the source tree describes.
+
+\section{Who owns what}
+
+One program controls each part of the radio, and no part ever has two owners at the same time. The
+I/Q path and the control path are separate, because \prog{fartd} exchanges the samples with the
+SX1255 over the SAI, while SPI, the T/R switch, the PA enable line, the attenuators and the
+red LED belong to \prog{fart-linht-ctl}, which \prog{fartd} drives through a pipe. The programs
+share the unit as follows:
+
+\begin{tabularx}{\linewidth}{@{}P{28mm}LP{30mm}@{}}
+\toprule
+\hd{Program} & \hd{Owns} & \hd{Started by}\\
+\midrule
+\prog{fartd} & the two PCM devices of the SX1255, \prog{radio0}, the control socket & \prog{fartd.service}\\
+\prog{fart-linht-ctl} & SPI, the T/R switch, the PA enable line, the attenuators, the red LED, the
+  quiet lease of the charger & \prog{fartd}, through \key{radio.ctl_cmd}\\
+\prog{fart-field-ui} & the display, the keypad, the speaker, the green LED & \prog{fart-field-ui.service}\\
+\prog{field-log.py} & nothing of the radio, it only reads \prog{fartd}, the charger and the GNSS &
+  \prog{fart-field-log.service}\\
+\prog{linht-chargerd} & the BQ25792 & \prog{linht-chargerd.service}\\
+\prog{linht-gnssd} & the LG77L and, when set, the system clock and the RTC & \prog{linht-gnssd.service}\\
+\bottomrule
+\end{tabularx}
+
+\prog{fart-linht-ctl} takes the place of \prog{linht-hwd}, the hardware daemon of the LinHT, until
+that daemon is on the image. The radio backend \val{linht-hwd} of \prog{fartd} only shares the name:
+it moves the samples through ALSA and leaves the RF path to \prog{fart-linht-ctl}. \prog{fartd}
+talks to its helper through a line protocol that is the same on every board
+(section~\ref{sec:fartd-helper}), so the change will not touch \prog{fartd}.
+Only \prog{fart-linht-ctl} drives the SX1255, the PA, the switch and the attenuators, which is why
+you stop \prog{fartd} before any other tool touches them.
+
+\section{SX1255 and the I/Q interface}
+
+The SX1255 sends and receives complex baseband samples over one SAI (I2S) interface, and the SAI of
+the i.MX93 is the clock slave. The sample rate is therefore set in the SX1255 by the helper
+(\opt{--rate}), and the rate that \file{/proc/asound} shows means nothing. The samples are
+interleaved I and Q, 32-bit little-endian. The \val{alsa} backend keeps capture and playback running
+all the time, decimates and interpolates to the rate of the PHY profile, and removes the DC offset of
+the receiver with a tracker that follows the blocks without a signal (\key{radio.dc_corner_hz},
+10\,Hz).
+
+The rates in use follow from a limit of the image. With capture and playback running together at
+500\,kS/s the SAI or its DMA set-up cannot move both directions at the full rate and samples are
+lost, while 125 and 250\,kS/s work in full duplex. That is why the 25\,kHz profiles 1 to 6
+(62.5\,kS/s) run the SX1255 at 125\,kS/s and the 110\,kHz profiles 7 to 13 (250\,kS/s) at 250\,kS/s, so
+no profile can use 500\,kS/s. A change of the profile across the two rates reopens the streams at
+run time.
+
+The SX1255 needs the branch \val{fast-turnaround} of libsx1255 and of liblinht-ctrl, which the
+installer builds into the programs (\file{platform/linht/package/patches/}). With it one write of the
+mode register switches the chip, the SPI runs at 4\,MHz and the GPIO lines stay requested. The
+libraries of the stock image delay each register access and request the GPIO line at every call, so a T/R
+change takes tens of milliseconds with them.
+
+The RX LNA has the steps 0, 12, 24, 36, 42 and 48\,dB, and the PGA covers 0 to 30\,dB, both set with
+\prog{fartctl} \cmd{rxgain}. The TX gains belong to the power levels of chapter~\ref{ch:txpower}.
+The RF input of the SX1255 works up to 0\,dBm and is destroyed above +6\,dBm. A unit with its PA on
+can bring more than that to a receiver close by, which is the reason for the minimum distance of 3\,m.
+
+\section{Carrier leakage}\label{sec:hw-carrier}
+
+A zero-IF transmitter leaks its local oscillator (LO), the output of the synthesizer at the
+carrier frequency, so every burst carries a carrier at the centre frequency. Its level does not
+scale with the TX gain, and at a low gain it is as strong as the signal. \prog{fartd} therefore adds
+a DC correction to the TX samples, one I/Q pair per power level and radio state (the LO frequency,
+the sample rate of the profile and of the transceiver), which this manual calls the TX DC pair. It finds these pairs from its
+own bursts. During an observed burst the helper keeps the receiver of the SX1255 on, puts the RX
+synthesizer a little above the TX synthesizer and lowers the RX gains as the drive of the level
+rises.
+With the PA off the receiver hears the transmitter inside the chip through the RF loop-back (bit
+\val{rf_loopback_en} of the register \val{CK_SEL}). With the PA on the loop-back stays off and the
+receiver hears the output of the PA instead, because the loop-back does not see the carrier that
+the PA adds. This output reaches the receiver on the board behind the attenuators, and on the
+Rev C units we measured the gain of this path was $-42$\,dB at 50\,mW with both attenuators at 10,
+20 or 31.5\,dB. The helper keeps them at
+31.5\,dB, so that the path through the T/R switch adds nothing. One least squares fit of the burst
+gives the carrier that is left on the air, and the pair moves against the mean of these results.
+The library \file{lib/otxcal} does the fit and the tracking, and its README describes the model and
+why the mean is taken over about 64 results once the pair has converged.
+
+A level without a pair gets a bootstrap first, in a pause on a free channel. This happens at the
+first use of a level after an installation and after a change of the carrier or of the profile
+rate, before the HELLO of the station. \prog{fartd} sends 8 short bursts of 2\,ms with the PA off and
+the T/R switch on the transmitter, so they leave the antenna connector with the carrier not yet
+cancelled but at the low level of the PA that is off, and no burst of traffic goes out at the level
+before it has a pair. After that every burst is observed until the
+pair has converged. From then on only every third burst is observed (\key{radio.tx_dc_every},
+default 3), together with the first one after 60\,s in which the level sent nothing, because the
+leak moves while the PA cools down. The receiver of the
+station is deaf during its own burst anyway, so an observation costs no reception. \prog{fartd}
+keeps the pairs in \key{radio.tx_dc_store}, and after a restart a stored pair is the start of the
+bootstrap, so its first burst carries almost no carrier. \key{radio.tx_dc_every} \val{= 0}
+switches the online calibration off, and then the fixed pair of \key{radio.tx_dc} or of
+\prog{fartctl} \cmd{txdc I Q} applies, for example a pair measured with a spectrum analyser.
+\prog{fartctl} \cmd{txobs} shows the
+observations and one row per level and radio state, and \key{radio.tx_dc_log} appends one row per
+observed burst to a file. With the backend \val{linht-m33} the M33 observes the burst and sends the
+result, while the tracker stays in \prog{fartd}.
+
+The same observation reads the die temperature of the SX1255 every \key{radio.die_temp_s} seconds.
+During the next burst of the station the helper puts the temperature sensor of the chip on the RX
+ADC. The samples of the sensor are found by their level ($|Q|$ of at least 0.2), and
+the mean of Q over the second half of them is the reading. One code of the ADC is $-1$\,°C, and
+\key{radio.die_temp_ref} gives the offset of each chip. \prog{fartctl} \cmd{txobs} shows the last
+reading, and the log has a line for each.
+
+On the Rev C units we measured the correction does not reach mixer gains below about $-27.5$\,dB, which is why the
+PA levels stay above that gain. \file{scripts/phy/lo-cal.py} in the source tree finds the
+correction without the loop-back, with a second unit as the measuring receiver, and it works with
+any transmitter that \prog{fartctl} can reach.
+
+\section{Frequency}\label{sec:hw-freq}
+
+The 32\,MHz TCXO of each unit has a tolerance of about 1\,ppm and a stability of about 0.5\,ppm, so
+two units can be up to about 3\,ppm or 1.3\,kHz apart at 438\,MHz. \prog{fartd} measures the carrier
+offset of every frame of a neighbour (\field{neighbour.cfo_hz}), and \val{Tune to it} in the PEER
+view moves the correction of one unit onto the peer. In simulation at a high SNR the receiver of
+profile 1 accepts an offset of about 10\,kHz, the profiles 2 to 6 about 5\,kHz and the 110\,kHz
+profiles about 24\,kHz (\prog{fart-phytest} \val{cfo}). Two units are therefore inside the tolerance
+of every profile, but for the profiles 2 to 6 it is best to tune on profile 1 first.
+
+\section{T/R switch, attenuators and PA}
+
+The T/R switch connects the antenna to the receiver or to the PA. The helper switches it in every
+turnaround, and in transmit state it also turns the receiver of the SX1255 off, because the own
+burst would exceed the input limit of 0\,dBm. The TX synthesizer runs all the time, so a change to
+transmit is one GPIO write, one SPI read (the lock of the TX PLL) and one SPI write, and a change
+back is one SPI write, one GPIO write and the wait for the RX PLL.
+
+The two attenuators sit between the T/R switch and the LNA. Each dB of attenuation adds to the noise
+figure, so they stay at 0\,dB unless the other station is close (\key{radio.att1_db},
+\key{radio.att2_db}, \prog{fartctl} \cmd{atten}). The field test sets them for each step from the
+level of the other unit.
+
+There is no path around the PA on the LinHT. With the PA disabled the signal leaks through the
+GRF5604 in shutdown with a loss of about 53\,dB, so the strongest level without the PA is about
+$-54$\,dBm at the connector and the bench level about $-63$\,dBm, both of them estimates. That is
+enough for a desk and a cable, while every level for a real distance needs the PA.
+
+\begin{warning}
+The PA enable line GPIO3\_IO25 is not held when no program owns it. A plain \prog{gpioget} makes it
+an input, the input reads high, and the PA is powered. Never read the line with \prog{gpioget}. Its
+state can be read without a change in \file{/sys/kernel/debug/gpio}, where it is listed while a
+program holds it, and \prog{fart-pa-safe} drives it low (section~\ref{tool:fart-pa-safe}).
+\end{warning}
+
+The line has no pull-down. A pull-down in the pad setting of the device tree, or a resistor to
+ground on the board, would make it safe without a program.
+
+\section{Power levels in detail}\label{sec:hw-levels}
+
+When it starts, the helper sets the lowest gain (mixer $-37.5$\,dB, DAC $-9$\,dB). \prog{fartd} then
+sends it the level, and the helper answers with the gains that it read back from the SX1255.
+\prog{fartd} stops with an error when they are not the gains of the level, so the name on the display
+always belongs to the setting in the chip.
+
+The drive of a level is the mixer gain plus the DAC gain, in dB, at \key{radio.tx_level} 0.5. A
+level without the PA and without a measured power gets its name from an estimate:
+
+\begin{code}
+P = 5 dBm + (MIXER_DB + 7.5) + DAC_DB + 20 log10(tx_level) - pa_off_loss_db
+\end{code}
+
+Here 5\,dBm is the typical output of the SX1255 at its highest mixer gain with a full-scale signal
+(its 1\,dB compression point in the data sheet~\cite{sx1255}), and \key{txpower.pa_off_loss_db} is the loss
+through the disabled PA, 53\,dB in the template.
+
+The PA levels of the template come from a power measurement of one Rev C at 435\,MHz with a
+spectrum analyser behind a 70\,dB attenuator. The 1\,dB compression point of the PA is at
+about $-15.4$\,dB of drive, above the highest level. The linear profiles have a lower mean power
+than GMSK at the same level, by about 5\,dB for QPSK and up to about 8.4\,dB for 256-QAM
+(\prog{fart-phytest} \val{papr}), because a level fixes the peak power of the burst.
+
+\subsection{Calibrating a unit}
+
+To calibrate a unit of your own you need a 50\,ohm dummy load for at least 10\,W, a power meter for
+438\,MHz, cables of known loss, and no antenna. The procedure is this:
+
+\begin{enumerate}
+\item Open the PA lock (\key{txpower.pa_allow} \val{yes}). \prog{fartd} uses a PA level only with
+  \val{CAL} \val{yes}, so give the level under test \val{yes} while you work on it, and start it at a
+  low drive.
+\item Send test frames with \prog{fartctl} \cmd{traffic 0xffff,2,1000} (to all stations, 2 frames per
+  second, 1000\,bytes) and read the power on the meter in its burst mode.
+\item Raise the mixer gain in 2\,dB steps until the meter shows the power of the level, and stop at
+  the drive limit of \key{txpower.pa_max_drive_db}.
+\item Write the measured power as \val{DBM} with \val{CAL} \val{yes}, and check the spectrum of each
+  level before you use it on the air, because the spectrum of the QAM profiles through the PA has
+  not been published yet.
+\end{enumerate}
+
+\section{Timing}
+
+The \val{alsa} backend keeps the turnaround short. The ALSA capture and playback streams run
+continuously, so no sample is lost and the sample clock of the station stays continuous. During the
+station's own transmission the backend replaces the received samples with zeros. The backend knows how many samples wait in the playback buffer, so it asks the
+helper for transmit state \key{radio.tx_key_lead_us} (0.8\,ms) before the first sample leaves the
+buffer and for receive state \key{radio.tx_tail_us} (0.2\,ms) after the last one, and it blanks the
+receiver for \key{radio.rx_guard_us} (0.3\,ms) after that. The samples of a block are queued
+\key{radio.tx_cushion_us} (1\,ms) after its RX block was ready, which is the time the station has to
+make a block, and the whole burst goes to the backend at once, so a late station thread cannot leave
+a gap in it. The sample loop, its control thread and the helper run with SCHED\_FIFO.
+
+\label{sec:linht-alsa-tuning}The ALSA period and the capture buffer are not keys of
+\file{fartd.ini}, because the build fixes them for each board.
+The build of \prog{fartd} for the LinHT fixes them with \file{platform/linht/linht.cmake}: a period of
+0.512\,ms at every rate (128 frames at 250\,kS/s, 64 at 125\,kS/s) and a capture buffer of 4\,ms. A
+shorter period costs much CPU time in the DMA driver of the SoC, and a longer one would no longer fit
+the turnaround below. \val{fartd --version} prints both values of the build, and \val{fartctl radio}
+shows the period in frames in \field{radio.period_frames}. When the station does not take the
+samples in time, the backend drops the full capture ring and goes on with fresh samples
+(\field{radio.overruns}), and after an overrun or underrun of ALSA itself both streams start again
+(\field{radio.xruns}). Either cuts the burst that was being received, so a value that grows means
+that the CPU does not keep up.
+
+The template sets the MAC to the hardware with these values:
+
+\begin{tabularx}{\linewidth}{@{}P{40mm}P{30mm}L@{}}
+\toprule
+\hd{Key} & \hd{Value} & \hd{Meaning}\\
+\midrule
+\key{radio.block_len} & 64 at the 62.5\,kS/s of profiles 1 to 6, 256 at the 250\,kS/s of profiles
+  7 to 13 & a block of 1.024\,ms at the profile rate\\
+\key{mac.turnaround_us} & 3500\,µs & from the decision of the MAC to the burst in the samples of the
+  other station\\
+\key{profile.phy_rx_latency_us}, profile 1 & 10000\,µs & the GMSK receiver decodes a burst after its
+  end, 13 to 17\,ms for 1500\,bytes measured on the i.MX93\\
+\key{profile.phy_rx_latency_us}, profiles 2 to 13 & 5120\,µs & the linear receivers answer within five
+  blocks\\
+\key{profile.harq_rx_latency_us} & 40000 to 55000\,µs & the longest delay of the answer to a
+  retransmission that the receiver combines with an earlier copy, added only to the timeout of such an
+  answer: the largest delay measured on the cable on each profile, 33 to 45\,ms beyond the response
+  gap, plus 5\,ms\\
+\key{profile.harq_rx_combines} & 2 & the most combined decodes in one answer, so the BLOCK\_ACK of an
+  aggregate waits at most twice \key{profile.harq_rx_latency_us} longer: on two units the answer was
+  at most 35\,ms later with one to sixteen retransmitted MPDUs, and two combinations in one aggregate
+  were seen once\\
+\bottomrule
+\end{tabularx}
+
+From these the MAC derives its intervals, which \prog{fartctl} \cmd{timing} shows. T\textsubscript{B} is
+the block of 1.024\,ms, T\textsubscript{ta} the turnaround, T\textsubscript{rx} the receiver latency
+of the profile, and T\textsubscript{cca} the time the carrier sense needs to report a burst of
+another station. The carrier sense reports it after one whole block above its threshold
+(\field{phy.cca_min_busy_blocks} 1), and the block in which the burst arrives is not a whole one, so
+T\textsubscript{cca} is two blocks, 2.048\,ms. The table has the values that \prog{fartctl}
+\cmd{timing} prints with the template:
+
+\begin{tabularx}{\linewidth}{@{}LP{24mm}P{24mm}@{}}
+\toprule
+\hd{Interval} & \hd{Profile 1} & \hd{Profiles 2 to 13}\\
+\midrule
+slot, T\textsubscript{B} + T\textsubscript{ta} + T\textsubscript{cca}, rounded up to whole blocks
+  & 7.17\,ms & 7.17\,ms\\
+SIFS, equal to T\textsubscript{ta} & 3.5\,ms & 3.5\,ms\\
+response gap, SIFS + T\textsubscript{rx} + T\textsubscript{ta} + one block & 18.0\,ms & 13.1\,ms\\
+DIFS, SIFS + T\textsubscript{rx} + one block + slot, rounded up to whole blocks & 22.53\,ms
+  & 17.41\,ms\\
+XIFS, after the last frame of an exchange, T\textsubscript{rx} + one block but at least
+  T\textsubscript{ta} + T\textsubscript{cca} + two blocks, rounded up to whole blocks & 11.26\,ms
+  & 8.19\,ms\\
+latest answer of the responder, SIFS + T\textsubscript{rx} + two blocks & 15.5\,ms & 10.7\,ms\\
+\bottomrule
+\end{tabularx}
+
+The ordered access, which is the default, counts its slots from the end of the last frame plus XIFS
+when that frame closed an exchange (an ACK, a BLOCK\_ACK or a broadcast), because nothing is due
+after it, and from DIFS after any other frame.
+
+When a frame reaches the MAC after its latest answer time, the MAC sends no answer and counts the
+frame in \field{mac.resp_late}, so that no answer starts after the DIFS of a third station. A receiver latency that is too short
+therefore shows as dropped answers and ACK timeouts, and these are the counters to watch after a
+change. Profile 1 answers later when the I/O thread of \prog{fartd} runs on the core without the SAI
+interrupts, so its value stays 10000.
+
+\section{Keys and display}
+
+The keypad driver reports the side button as \val{KEY_O} and the PTT as \val{KEY_P}, and the two keys
+without arrows (row 1, columns 0 and 1) as \val{KEY_LEFT} and \val{KEY_RIGHT}, labelled \kbd{P1} and
+\kbd{P2} in the field UI. Some LinHT images report the side button and the PTT inverted, which the
+field UI detects at its start. The field UI draws on DRM with a 6 x 12 bitmap font, because
+\file{/dev/fb0} does not show the DRM plane.
+
+\section{Charger lease and watchdog}
+
+The D-Bus calls of the helper to \prog{linht-chargerd} are asynchronous, so a T/R change never waits
+for the charger, and a lease ends with the request \val{active 0} or when the helper goes, even
+after a crash. The SoC watchdog matters for the charger too: a kernel hang resets the SoC, and
+\prog{linht-chargerd} clears HIZ at its next start, because HIZ is the one setting that the watchdog
+of the charger chip does not reset.
+
+\section{Standalone PA test in detail}
+
+Bursts of the PA can stop the direction from the unit to the PC on the USB network, so the PA test
+(section~\ref{tool:fart-pa-test}) runs on the battery with the unit alone, which keeps the noise of
+the charger out as well. In the dry run every level has the PA off, the helper runs without
+\opt{--pa-allow}, and the PA enable line must read low in every sample. Every burst carries the
+callsign and HELLO is off, so every burst on the air belongs to the schedule.
+
+Besides the limits of its options, the test stops when USB power appears, when no battery reading
+comes for 5\,s, when the charger reports a fault, when the CPU temperature has risen by 15\,\textdegree
+C since the start, when the PA enable line is high without a PA level (or at all in the dry run), on
+an error of \prog{fartd} or its helper, at the planned time plus 60\,s, and when the side button is
+held for 1.5\,s. Every way out sets level 0, stops its \prog{fartd} and runs \prog{fart-pa-safe}, and
+after a crash the \val{ExecStopPost} lines of \prog{fart-pa-test@.service} do the same and start the
+normal \prog{fartd} again.
+

@@ -1,0 +1,370 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes platform/linht/link/fart-link.py, platform/linht/configs/link.conf, fartd.ini ([net], [lan]), role-client.ini and role-hotspot.ini, systemd/fart-link*.{target,service}, and the Laptop net row of the field UI.
+\chapter{Link mode with a laptop}\label{ch:linht-link-mode}
+
+Link mode lets the laptops on two or more LinHT units reach each other over \FART{}, for example
+with ping, ssh or a game over UDP. Each unit then routes the IPv4 traffic between its USB link and
+\file{radio0}, the network interface of \prog{fartd}. This chapter describes what the link mode sets
+up on the unit, how you switch it on, which addresses and routes the laptop gets, what to check when
+it does not work, and where its limits are.
+
+The USB link itself never changes. The unit keeps its management address on the USB link (for
+example 10.17.17.17) and the laptop keeps the address that the unit gives it by DHCP (10.17.17.1),
+so both laptops may even have the same address. On the \FART{} network each laptop has a second
+address that follows from the node address of its unit, and the unit translates it 1:1 to the
+address of the laptop on the USB link (network address translation, NAT). Switching link mode on or
+off therefore leaves the USB address of the laptop and its connection to the unit, ssh included, in
+place.
+
+The link mode belongs to the role peer, which is the role of a unit after the installation. In the
+roles client and hotspot (section~\ref{sec:ui-roles}) \prog{fartd} connects the laptop itself and the
+link mode stays off, as section~\ref{sec:link-roles} describes.
+
+
+\section{Addresses}\label{sec:link-addresses}
+
+With the default plan, \key{net.ipv4} set to \val{auto} in \file{fartd.ini}, \prog{fartd} derives
+the 16-bit node address of the unit from its callsign, and the addresses below follow from it. The
+node address is written as H.L, its high and its low byte in decimal, so the node address
+\val{0x16FD} of the callsign N0CALL has the high byte 22 and the low byte 253, which form 22.253.
+The node address has 16 bits, so the addresses of all stations fill the private network
+10.73.0.0/16 exactly, and nobody has to assign them. The addresses of the plan are these:
+
+\begin{tabularx}{\linewidth}{@{}P{42mm}L@{}}
+\toprule
+\hd{Where} & \hd{IPv4 address}\\
+\midrule
+\file{radio0} of the unit & 10.73.H.L/16, set by \prog{fartd}\\
+USB link, the unit & unchanged, for example 10.17.17.17/24\\
+USB link, the laptop & unchanged, the DHCP lease, for example 10.17.17.1\\
+the laptop on \FART{} & 10.74.H.L, translated 1:1 to its lease\\
+the whole link network & 10.73.0.0/16 and 10.74.0.0/16\\
+\bottomrule
+\end{tabularx}
+
+For two units with the node addresses \val{0x16FD} (N0CALL) and \val{0x2B6A} (N1CALL), the radio of
+N0CALL is 10.73.22.253 and its laptop is 10.74.22.253 on \FART{}, while the radio of N1CALL is
+10.73.43.106 and its laptop is 10.74.43.106. A server on the N1CALL laptop is therefore
+10.74.43.106 for the N0CALL laptop, and it sees the datagrams of the N0CALL laptop coming from
+10.74.22.253. You find the node address of your own unit in SET, \val{Address} of the field UI
+(section~\ref{sec:ui-set}), which also shows the IPv4 address of \file{radio0}. Another station's
+laptop has 10.74 followed by the last two numbers of that station's radio address, which its
+operator reads in the same place.
+
+When two units have the same automatic node address, the one that came later moves to a random
+address by itself within seconds, and \prog{fartd} keeps the new address in its address file. The
+link mode asks \prog{fartd} for its address at every poll and moves the translation and the firewall
+with it. The laptop of that unit then has a new address on \FART{}, so a connection through the old
+address ends, while the laptop of the other unit sees no change. The field UI says so with the box
+\val{NEW ADDRESS} (section~\ref{sec:ui-warnings}).
+
+\subsection{Station numbers by hand}
+
+The link mode also works with a fixed address in \file{fartd.ini}, \key{net.ipv4} set to
+\val{10.73.0.N/24}, where N is a station number from 1 to 254 that you choose. \file{radio0} is then
+10.73.0.N/24, the laptop is 10.73.N.100 on \FART{} and the route of station M is 10.73.M.0/24. All
+units of one network must use the same plan, because a unit with a /24 network does not reach the
+10.73.H.L addresses of the automatic plan.
+
+\section{Switching it on}\label{sec:link-on}
+
+The link mode is the systemd target \prog{fart-link.target}, which has three units of its own:
+
+\begin{tabularx}{\linewidth}{@{}P{45mm}L@{}}
+\toprule
+\hd{Unit} & \hd{What it does}\\
+\midrule
+\prog{fartd.service} & the normal station, as in the field mode\\
+\prog{fart-link-net.service} & runs \prog{fart-link} with the argument \val{run}: the translation,
+  the forwarding, the firewall and the routes, undone again when it stops\\
+\prog{fart-link-quiet.service} & with \val{charge = no} in \file{link.conf}: holds the charger off
+  for the whole session\\
+\bottomrule
+\end{tabularx}
+
+The target also wants \prog{linht-gnssd.service}, so that the clock and the battery-backed RTC
+follow GNSS in the link mode as well.
+
+\subsection{From the field UI}
+
+The usual way in the field is the field UI. Set the row \val{Laptop net} of SET to
+\val{on: fart-link} and switch the link on with the PTT held for 1.5\,s, and the UI starts the link
+mode with the link (section~\ref{sec:ui-link}). The order does not matter, because \val{Laptop net}
+switched on while the link is on starts the link mode at once. The link off, or \val{Laptop net}
+switched off, stops a link mode that the UI started. The last line of STA shows the state, from
+\val{NET starting} through \val{NET up} with the stations that have a route, and \val{PC} when a
+laptop has a lease on the USB link.
+
+\subsection{From the command line}
+
+On the unit (over ssh from the laptop) the program \prog{fart-link} switches the link mode without
+the UI. The commands are these, and section~\ref{tool:fart-link} has the full reference:
+
+\begin{code}
+fart-link on          # start fart-link.target now
+fart-link off         # stop it, fartd keeps running
+fart-link enable      # start it now and at every boot
+fart-link disable     # not at boot any more
+fart-link status      # what runs, the routes, the laptop
+fart-link plan        # addresses, drop-in, NAT and firewall, changes nothing
+\end{code}
+
+A link mode started this way is not stopped by the field UI, not even by \val{Laptop net} off. The
+link mode does not switch the transmitter on. The transmitter of \prog{fartd} follows the link of the
+field UI (section~\ref{sec:ui-tx}), so the link of the UI must be on at both units, or the transmitter
+must be allowed in another way (chapter~\ref{ch:txpower}).
+
+\section{Unit setup}\label{sec:link-setup}
+
+\prog{fart-link-net.service} sets up four things when it starts, and it removes all of them when it
+stops:
+
+\begin{itemize}
+\item The 1:1 translation of the laptop, in the chains \val{FART-LINK-PRE}, \val{FART-LINK-OUT} and \val{FART-LINK-POST} of the iptables
+  NAT table. Datagrams from
+  \file{radio0} to the \FART{} address of the laptop go to the address of the laptop on the USB link,
+  and datagrams from the USB subnet to \file{radio0} leave with the \FART{} address of the laptop as
+  their source. The traffic of the unit itself keeps the address of \file{radio0}. The address of the
+  laptop is its DHCP lease on the USB link, and the translation follows a new lease.
+\item IP forwarding, whose old value comes back at the stop.
+\item The firewall chain \val{FART-LINK}, the first rule of the \val{FORWARD} chain. It forwards from
+  the laptop to the link network, and from the link network to the laptop only for its \FART{}
+  address and for answers, while all other IPv4 forwarding through the USB link or \file{radio0} is
+  dropped. The input and the output of the unit itself do not change, so ssh to the unit keeps
+  working.
+\item The routes to the laptops of the stations heard, described below, and the status file
+  \file{/run/fart-link/status.json}, which the field UI reads.
+\end{itemize}
+
+At the start the translation and the firewall are in place before the forwarding is switched on,
+and at the stop they are removed only after the old value of the forwarding is back, so the unit
+never forwards a datagram without them.
+
+\section{Routes}\label{sec:link-routes}
+
+The laptop needs a route to the link network through its unit. The installer writes a permanent
+drop-in of the USB network of the unit for this, \file{60-fart-usb.conf} next to the network file of
+the USB interface, and \prog{fart-link} with the argument \val{usb-setup} writes it again. It does
+not change any address. It adds the classless static routes 10.73.0.0/16 and, with the automatic
+plan, 10.74.0.0/16 through the address of the unit to the DHCP lease of the laptop, as DHCP options
+121 and 249, so Windows takes them too. The lease still has no default route, so a laptop that is on
+Wi-Fi at the same time keeps its internet connection. After the first install the laptop gets the
+routes at its next lease, so reconnect the USB cable once. Without a reconnect the laptop takes the
+routes when it renews its lease. \prog{fart-link-net.service} checks the
+drop-in at every start and writes it again when the address of the USB link or the station number
+has changed.
+
+The laptop gets the routes at every plug-in, even while the link mode is off. The unit then does not
+forward, so a datagram to the link network gets an ICMP unreachable message or no answer.
+
+\prog{fartd} learns the IPv4 address of each station from its HELLO frames. The link mode reads the
+neighbour table of \prog{fartd} every 2\,s and adds for each station heard a route to its laptop, for
+example \cmd{route add 10.74.43.106/32 0x2b6a}, and with station numbers the route of station 2 is
+\cmd{route add 10.73.2.0/24 0x0002}. When \prog{fartd} learns the address of a station, its journal
+says so, for example \val{neighbour 0x2b6a has 10.73.43.106}. \file{radio0} is a TUN interface, which means that
+the kernel hands a datagram to \prog{fartd} without the next hop of its route, so a kernel route
+alone cannot reach a laptop behind another unit. The route of \prog{fartd} maps the prefix to the
+node address of the station, and \prog{fartd} also puts the kernel route of the prefix on
+\file{radio0}. When the station leaves or is not heard any more, \prog{fartd} removes both routes,
+even when the link mode does not run, and the link mode adds them again when the station is heard again. \cmd{route} lists them.
+
+The rest of the link network has an unreachable route with metric 4000 on the unit. A laptop that
+sends to a station that is not heard therefore gets an ICMP unreachable message at once, and nothing
+leaves through the default route of the unit.
+
+\subsection{The laptop}
+
+A laptop that takes its address by DHCP needs nothing, because the routes come with the lease. You
+can check them on Linux with \val{ip route get 10.74.43.106} and on Windows with
+\val{route print 10.74.*}. A Linux laptop with a static address on the USB link needs the address
+that the translation expects, which is the first address of the subnet (or the one set as
+\val{laptop} in \file{link.conf}), and the routes by hand:
+
+\begin{code}
+ip addr add 10.17.17.1/24 dev enx...
+ip route add 10.73.0.0/16 via 10.17.17.17
+ip route add 10.74.0.0/16 via 10.17.17.17
+\end{code}
+
+On Windows without DHCP the routes are added in an administrator shell, and the firewall of Windows
+must allow ICMP echo and the application for the network of the LinHT:
+
+\begin{code}
+route -p add 10.73.0.0 mask 255.255.0.0 10.17.17.17
+route -p add 10.74.0.0 mask 255.255.0.0 10.17.17.17
+\end{code}
+
+A VPN with a route to 10.0.0.0/8 does not hide the link network, because the routes of the link
+network have the longer prefix.
+
+The monitor stream of \prog{fartd} for Wireshark (chapter~\ref{ch:fartd}) can also go to the laptop,
+because its address on the USB link never changes. This line in \file{fartd.ini} sends it to a local
+logger and to the laptop:
+
+\begin{code}
+monitor_udp = 127.0.0.1:17017, 10.17.17.1:17017
+\end{code}
+
+\section{IPv6}\label{sec:link-ipv6}
+
+IPv6 is not part of the link mode. \prog{fartd} itself can be the IPv6 router of the USB link when
+\key{lan.interface} is set to \val{usb0} in \file{fartd.ini}, which the installed file has as a
+comment only. The laptop then gets its address and its routes from the router advertisements of
+\prog{fartd} (the messages in which an IPv6 router announces its prefixes). The prefix is the unique
+local address (ULA) prefix of the callsign of the unit, a private /48 as in RFC~4193~\cite{rfc4193}.
+Its 40-bit global ID is a SHA-256 hash of the callsign and not a random number, so that every
+station computes the prefix from the callsign that it hears and no frame has to carry it. The prefix
+therefore stays when the node address moves, and \cmd{ula} with a callsign prints it. The unit has
+the address PREFIX::1 in subnet 1 of that prefix on the USB link, and the laptop forms its own
+address in the same /64 by stateless address autoconfiguration (SLAAC), that is from the prefix of
+the advertisement and an identifier of its own. The laptop uses this address on \FART{} as well,
+without any translation, while \file{radio0} has the link-local address fe80::ff:fe00:NNNN made from
+the node address. NetworkManager and systemd-networkd take the route information of the advertisements, while a
+plain kernel client of Linux also needs \val{accept_ra_rt_info_max_plen = 64} for the interface, or
+the route by hand.
+
+\file{link.conf} has an IPv6 plan of its own behind the key \val{ipv6_net}, which is \val{off} by
+default. With a /48 such as \val{fd73::/48} it gives station N the prefix
+fd73:0:0:N::/64 on the USB link, where N is the node address with the automatic plan, so the prefix
+moves with the node address. The drop-in of the USB network then also carries the address
+fd73:0:0:N::1/64 and the router advertisements of systemd-networkd, and the firewall gets an
+ip6tables chain as well. Do not switch it on together with \key{lan.interface} on the USB link,
+because the laptop would then hear two routers. The link mode does not filter the IPv6 traffic that
+\prog{fartd} forwards between the USB link and \file{radio0}.
+
+\section{Configuration}\label{sec:link-conf}
+
+The link mode reads \file{/etc/fart/link.conf}, which the installer creates and never overwrites. Its
+keys are listed in chapter~\ref{ch:linht-files}. The defaults suit a LinHT with the automatic address
+plan: the station follows \file{fartd.ini} (\val{station = auto}), the networks are 10.73 and 10.74,
+the USB interface is \val{usb0} served by systemd-networkd, the laptop is found from its lease, the
+firewall is on and the neighbour table is read every 2\,s. Two keys are also set from SET of the
+field UI, \val{ui_link} (the row \val{Laptop net}) and \val{charge} (the row \val{Charger}).
+
+With \val{charge = no}, the default, charging stays disabled for the whole link session, so the
+unit runs from its battery even though the laptop powers the USB port, and
+\prog{fart-link-quiet.service} asks the charger daemon again every 2 minutes when the daemon ended
+the quiet state at a low battery (section~\ref{sec:op-charger}). With \val{charge = yes} the charger
+charges during the link and no program holds it off. A change in SET applies at once, even to a link
+mode that runs: the UI runs \prog{fart-link} with
+the argument \val{charger}, which starts or stops \prog{fart-link-quiet.service}, and the RF path
+helper of \prog{fartd} reads \file{link.conf} again within 15\,s.
+
+\section{What to check}\label{sec:link-check}
+
+When the laptops do not reach each other, go through these checks in this order:
+
+\begin{enumerate}
+\item The link of the field UI is \val{ACTIVE} at both units (section~\ref{sec:ui-link}). Without a
+  radio link nothing else can work.
+\item The last line of STA shows \val{NET up} with the other station after the \val{>}, which means
+  that the link mode runs and has a route to its laptop. \val{NET down} means that it should run and
+  does not, and \val{noPC} instead of \val{PC} means that no laptop has a lease on the USB link.
+\item On the unit, \prog{fart-link} with the argument \val{status} prints the state, the station,
+  the address of the laptop on the USB link and on \FART{}, the charger, whether \prog{fartd} runs,
+  the routes and the leases.
+\item \prog{systemctl status fart-link-quiet} and \prog{linht-chargerd status} show whether the
+  quiet lease of the charger is held, and \prog{networkctl status usb0} lists the DHCP lease of the
+  laptop.
+\item On the laptop, the route to the address of the other laptop goes through the unit
+  (\val{ip route get} or \val{route print}).
+\item The firewall of the other laptop allows what you send, for example ICMP echo.
+\end{enumerate}
+
+A unit with the automatic plan and a route to one other station prints:
+
+\begin{code}
+link mode   up (active)
+station     5885, unit 10.17.17.17/24 on usb0
+laptop      10.17.17.1 on usb0 is 10.74.22.253 on FART
+charger     high impedance requested, quiet lease active
+fartd       yes
+route       10.74.43.106/32 via 0x2b6a
+leases      10.17.17.1
+line        LINK 16FD>2B6A PC
+\end{code}
+
+\prog{fart-link} with the argument \val{plan} prints the addresses, the drop-in and the rules of
+the translation and the firewall that the link mode would use, without changing anything. The
+journal of \prog{fart-link-net.service} has the messages of the link mode.
+
+While it runs, the link mode writes its state every 2\,s into \file{/run/fart-link/status.json},
+from which the field UI takes the line of STA.
+
+\section{The laptop of a client or a hotspot}\label{sec:link-roles}
+
+In the roles client and hotspot \prog{fartd} connects the laptop on the USB link itself, with the
+keys of \file{role-client.ini} and \file{role-hotspot.ini} (section~\ref{sec:files-roles}). The
+laptop then has its network whenever \prog{fartd} runs, also while the link of the field UI is off,
+and no part of the link mode is involved. The field UI does not start \prog{fart-link.target} in
+these roles, and a \prog{fart-link} \val{run} started by hand writes \val{LINK by role} into its
+status file and ends without a change of the network. The table compares the three roles:
+
+\begin{tabularx}{\linewidth}{@{}P{16mm}LP{42mm}@{}}
+\toprule
+\hd{Role} & \hd{The laptop on USB} & \hd{Set up by} \\
+\midrule
+peer & 10.74.H.L with the 1:1 translation, and the routes to the laptops of the stations heard (this
+  chapter) & \prog{fart-link} (iptables) \\
+client & reaches the network of the hotspot behind the IPv4 address that the hotspot gave the
+  client, and over IPv6 with the prefix that \prog{fartd} advertises on \file{usb0} & \prog{fartd}:
+  \key{lan.interface} \val{usb0}, \key{lan.ipv4} \val{nat}, and \prog{fart-uplink} \\
+hotspot & is the uplink: the datagrams of the clients go to the laptop, and the laptop reaches the
+  clients & \prog{fartd}: \key{uplink.interface} \val{usb0}, \key{lan.interface} \val{usb0} for IPv6,
+  and \prog{fart-uplink} \\
+\bottomrule
+\end{tabularx}
+
+The DHCP lease of the laptop keeps the route to 10.73.0.0/16 through the unit in every role
+(section~\ref{sec:link-routes}). The network of a LinHT hotspot, 10.73.0.0/24, is inside it, so the
+laptop of a client reaches the hotspot and the other clients without any setting, and the laptop of
+a hotspot reaches its clients. The laptop of a client reaches other networks behind the hotspot only
+with a route of its own through the unit, for example \val{ip route add 44.0.0.0/9 via 10.17.17.17},
+and the unit sends these datagrams on with the address of the client.
+
+A hotspot needs a default route through the laptop, which the unit cannot learn on the USB link,
+because the unit is the DHCP server there. \prog{fart-mode role-apply}, which the field UI runs after
+each change of the role (section~\ref{sec:op-roles}), therefore adds it to the drop-in of the USB
+network for a hotspot whose uplink is \file{usb0}. The gateway is the first address of the subnet of
+the USB link (or \val{laptop} of \file{link.conf}). The metric is 3000, so any other default route of
+the unit wins. In the other roles the command removes the route again. The two uplinks of SET differ
+on the side of the laptop:
+
+\begin{itemize}
+\item \val{USB routed}, the default of \file{role-hotspot.ini}. The clients keep their addresses
+  10.73.0.10 to 10.73.0.99, so the laptop sees them as they are. To carry them further, to the
+  internet for example, the laptop forwards them and translates their addresses itself, on Linux
+  with \val{sysctl net.ipv4.ip_forward=1} and a masquerade rule on its own uplink.
+\item \val{USB NAT}. The clients leave the unit with its address on the USB link (10.17.17.17), so
+  the laptop sees only its unit, and the ordinary connection sharing of the laptop carries them on.
+\end{itemize}
+
+\prog{fart-uplink} translates the addresses with the program \prog{nft}, so the image of the unit
+needs the package \val{nftables}. Without it the uplink \val{USB NAT} of a hotspot stays
+\val{failed} on STA and the laptop of a client has no IPv4, while \val{USB routed} and IPv6 work. A
+firewall on the unit is the job of its operator (section~\ref{sec:op-roles-law}).
+
+\section{Limits}\label{sec:link-limits}
+
+The link mode carries IPv4 between laptops, and its limits come from the radio channel and from the
+way the routes appear:
+
+\begin{itemize}
+\item The datagrams that wait in the queue for the same station go out together in one channel
+  access, by default up to 16 frames or 250\,ms of airtime (\key{mac.agg_max_frames} and
+  \key{mac.agg_max_airtime_ms}), with one block acknowledgement for all of them. A datagram that
+  finds the queue empty still costs a whole channel access with its acknowledgement, whatever its
+  size, so many small datagrams sent at a steady rate fill the channel long before the bytes would.
+  A game client that sends about 30 datagrams per second, with a server that sends 20, is more than
+  profile 1 carries, which the field UI shows as \val{BUSY}. Use a 110\,kHz profile where the path
+  allows it, or lower the packet rate of the application.
+\item The MTU and the header compression are those of section~\ref{sec:fartd-ip}. The compression
+  saves less on forwarded datagrams, because the addresses of the laptops go in full.
+\item The 1:1 translation gives one host behind a unit an address on \FART{}, the laptop with the
+  DHCP lease. A network of several hosts behind a station needs the role client or a route.
+\item A laptop reaches only the laptops of stations that its unit hears, because a route appears
+  when the station is heard and goes when it is gone, and with \file{radio0} while the field test
+  stops \prog{fartd}.
+\item A laptop whose unit moved to a new node address has a new address on \FART{}, and its
+  connections end. \val{PC} on STA stays as long as the lease, minutes after the cable was pulled.
+\end{itemize}

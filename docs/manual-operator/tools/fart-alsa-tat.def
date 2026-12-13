@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-alsa-tat in the manual and its man page (gen-reference.py). */
+TOOL("fart-alsa-tat", 8, "measure the T/R turnaround of an ALSA radio")
+SYNOPSIS("fart-alsa-tat loop|ping|echo --ctl COMMAND [OPTIONS]")
+WARNING("@prog{fart-alsa-tat} transmits. Use it only on a frequency and with a level that your "
+    "licence allows, and with an antenna or a dummy load on the antenna connector.")
+P("@prog{fart-alsa-tat} measures the T/R turnaround of a radio with the 'alsa' backend. 'loop' "
+    "sends short tone bursts and looks at the own RX samples, which with the helper option "
+    "@opt{--rx-on-in-tx} shows the sum of the TX and the RX latency. 'ping' sends a burst and "
+    "measures the time from its end to the answer of another unit that runs 'echo', and 'echo' "
+    "answers each received burst with a burst in the first block after its end. The times are in "
+    "the sample clock of the station.")
+TABLE("Option", "Meaning, default", "38mm")
+ROW("@opt{--ctl} 'COMMAND'",
+    "RF path helper of the board with its options, required")
+ROW("@opt{--rx-dev} 'DEV', @opt{--tx-dev} 'DEV'",
+    "PCM devices, 'hw:SX1255,0' and 'hw:SX1255,1'")
+ROW("@opt{--radio-rate} 'HZ'",
+    "SX1255 stream rate, 500000")
+ROW("@opt{--rate} 'HZ'",
+    "station rate, 62500")
+ROW("@opt{--block} 'N'",
+    "samples per block, 64")
+ROW("@opt{--tx-buffer-us}, @opt{--cushion-us}, @opt{--key-lead-us}, @opt{--tail-us}, @opt{--guard-us} 'US'",
+    "the timing keys of the backend (@key{radio.tx_buffer_us} and the others), 0 for the default "
+    "of the backend")
+ROW("@opt{--rt-prio} 'N'",
+    "SCHED_FIFO priority of the I/O thread, 0")
+ROW("@opt{--bursts} 'N'",
+    "20, 'echo' runs until a signal")
+ROW("@opt{--burst-ms} 'MS'",
+    "1 to 200 ms, 4")
+ROW("@opt{--gap-ms} 'MS'",
+    "time between bursts, at least 50 ms, 150")
+ROW("@opt{--level} 'L'",
+    "digital peak level 0 to 1, 0.5")
+ROW("@opt{--no-mute}",
+    "'loop': look at the RX samples during the own burst")
+ROW("@opt{--dump} 'FILE'",
+    "'loop', 'ping': the power of each sample of the last burst")
+ROW("@opt{--help}",
+    "print the usage text")
+P("The exit status is 2 for a usage error and 1 when the radio or the helper cannot be opened.")

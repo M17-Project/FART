@@ -1,0 +1,53 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% The macros that the operator's manual and the getting started guide (docs/getting-started) share:
+% names in the code font, the keypad key, the code block, the note and warning boxes and the screens
+% of the LinHT field UI. Load it after ham-report and ham-linht. The build scripts put
+% docs/manual-operator on TEXINPUTS.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{fart-manual}[2026/12/10 FART manual macros]
+\RequirePackage{fvextra}
+% The works that the documents cite are in fart-references.bib next to this file, which the build
+% scripts put on BIBINPUTS. \cite gives a number, and \printbibliography lists the works at the end.
+\RequirePackage[backend=biber,style=numeric-comp,sorting=none,maxbibnames=6,giveninits=true,
+  url=false,isbn=false]{biblatex}
+\addbibresource{fart-references.bib}
+
+% ------------------------------------------------------------------ boxes and code
+\DefineVerbatimEnvironment{code}{Verbatim}{fontsize=\small,frame=leftline,framerule=1.2pt,
+  rulecolor=\color{fmdial},xleftmargin=1mm,framesep=2.5mm,formatcom=\color{fmink},breaklines,
+  breakafter={/},breakindent=1.2em}
+\NewDocumentEnvironment{note}{+b}{\smallskip\notebox{#1}\smallskip}{}
+\NewDocumentEnvironment{warning}{+b}{\smallskip\alertbox{#1}\smallskip}{}
+\NewDocumentEnvironment{notyet}{+b}{\smallskip\alertbox{\textbf{Not yet available.}\enspace #1}\smallskip}{}
+
+% ------------------------------------------------------------------ names in the text
+% Program, file, option, command, key and field names are set in the code font. Their arguments are
+% taken as plain characters, so "_" needs no escape. The test doc_reference checks that every \cmd,
+% \key and \field of both documents names something that the code has.
+\DeclareRobustCommand\fmcode[1]{{\ttfamily\small\detokenize{#1}}}
+\pdfstringdefDisableCommands{\def\fmcode#1{#1}\def\FART{FART}}
+\newcommand\prog[1]{\fmcode{#1}}
+\newcommand\file[1]{\fmcode{#1}}
+\newcommand\opt[1]{\fmcode{#1}}
+\newcommand\val[1]{\fmcode{#1}}
+\newcommand\cmd[1]{\fmcode{#1}}
+\newcommand\key[1]{\fmcode{#1}}
+\newcommand\field[1]{\fmcode{#1}}
+% a key of the keypad
+\DeclareRobustCommand\kbd[1]{{\setlength{\fboxsep}{1.2pt}\setlength{\fboxrule}{0.4pt}%
+  \fcolorbox{fmink2}{fmstrip}{\sffamily\scriptsize\bfseries\strut\,#1\,}}}
+
+% ------------------------------------------------------------------ screens of the field UI
+% \screen{NAME}{caption} inputs \screendir NAME.tex, which gen-screens.py draws at build time from
+% the frame that the UI itself draws (platform/linht/field-ui/dev/screens.sh). One pixel of the
+% 160 x 128 display is \lcdpx, the text is the 6 x 12 font of the UI.
+\providecommand\screendir{../../build/manual/screens/}
+\newlength\lcdpx \setlength\lcdpx{0.375mm}
+\providecommand\linht@fontdir{../style/fonts/linht/}
+\newfontfamily\lcdface{LinHTField6x12.ttf}[Path=\linht@fontdir,Ligatures=ResetAll]
+\tikzset{lcd text/.style={anchor=base west,inner sep=0pt,
+  font={\lcdface\fontsize{\the\dimexpr12\lcdpx*#1\relax}{\the\dimexpr12\lcdpx*#1\relax}\selectfont}}}
+\newcommand\screen[2]{\par\medskip\noindent\begin{minipage}{\linewidth}\centering
+  {\setlength{\fboxsep}{0.8mm}\setlength{\fboxrule}{0.3mm}\fcolorbox{fmink}{black}{\input{\screendir#1}}}\par
+  \vspace{1.5mm}{\capt{#2}\par}\end{minipage}\par\medskip}
+\endinput

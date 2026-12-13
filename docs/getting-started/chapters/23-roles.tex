@@ -1,0 +1,93 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against src/daemon/config_keys.def ([station] role, [hotspot], [client], [uplink], [lan],
+% [mac] relay), platform/rpi-sx1255/configs/role-hotspot.ini and role-client.ini, and
+% tools/web/static/index.html (Role, Network, Beacon, Join network, Forwarding).
+\section{Peer, hotspot and client}\label{gs:roles}
+
+A station has one of three roles, which decides with which stations it exchanges data. The other
+stations that it hears stay in its list of neighbours, and it still waits for their transmissions on
+the channel, but it neither sends them data nor answers theirs.
+
+\begin{description}[style=nextline,leftmargin=6mm]
+\item[Peer] A peer finds the other peers by their HELLO frames and exchanges data with each of them
+  directly. There is no central station. This is the role after the installation and the role of a
+  link between two stations as equals.
+\item[Hotspot] A hotspot runs a network for clients. It sends BEACON frames with the name of its
+  network, answers the JOIN request of a client with the addresses of the client, and gives each
+  client a lease of 600\,s, which the client renews halfway through. It exchanges data
+  only with its clients, and it relays between two clients that do not hear each other.
+\item[Client] A client looks for a network, joins its hotspot and gets an IPv4 address and an IPv6
+  prefix from it. It exchanges data with the hotspot and with the other clients of the same
+  network, and with nobody else.
+\end{description}
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize,
+    sta/.style={draw=fmink,fill=fmdiallight,rounded corners=1pt,minimum width=15mm,minimum height=6mm,
+      align=center},
+    hot/.style={sta,fill=fmdial,text=white},
+    air/.style={fmink,thick,decorate,decoration={snake,amplitude=0.6mm,segment length=3mm}}]
+  \node[sta] (a) at (0,1.2) {N0CALL\\peer};
+  \node[sta] (b) at (3.2,1.2) {N1CALL\\peer};
+  \node[sta] (c) at (1.6,-0.4) {N2CALL\\peer};
+  \draw[air] (a) -- (b); \draw[air] (a) -- (c); \draw[air] (b) -- (c);
+  \node[font=\sffamily\small\bfseries,text=fmdialdark] at (1.6,2.3) {Peers};
+  \begin{scope}[xshift=7.5cm]
+    \node[hot] (h) at (0,0.6) {N0HOST\\hotspot};
+    \node[sta] (c1) at (-2,1.6) {N1CALL\\client};
+    \node[sta] (c2) at (-2,-0.4) {N2CALL\\client};
+    \node[sta] (c3) at (2,1.6) {N3CALL\\client};
+    \node[draw=fmink2,dashed,rounded corners=1pt,minimum width=15mm,minimum height=6mm,align=center]
+      (lan) at (2.6,-0.5) {LAN, HAMNET\\or internet};
+    \draw[air] (h) -- (c1); \draw[air] (h) -- (c2); \draw[air] (h) -- (c3);
+    \draw[thick,fmink,-latex] (h) -- node[below left,pos=0.4]{uplink} (lan);
+    \node[font=\sffamily\small\bfseries,text=fmdialdark] at (0,2.3) {Hotspot and clients};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+\capt{Left: peers exchange data directly with each other. Right: the clients exchange data through
+their hotspot, which can forward it to another network through its uplink.}
+\medskip
+
+A peer therefore does not talk to a client, and a client does not talk to a station outside its
+network. The rule is the same in every role, because the addresses that a hotspot gives out are valid
+only inside its network, and a hotspot that refused a station would protect nothing if that station
+could still talk to its clients directly. The roles client and hotspot need a callsign.
+
+Use peers when two or a few stations want to reach each other as equals, for example two operators
+on two hills, each with a laptop. Use a hotspot and clients when one station serves several others,
+for example a Raspberry Pi with an antenna on a roof and handhelds around it. The hotspot is the one
+station that needs a plan of addresses, and the clients take theirs from it. You choose the role on
+the Settings page of the web UI, and the installer brings these defaults:
+
+\begin{tabularx}{\linewidth}{@{}P{16mm}L@{}}
+\toprule
+\hd{Role} & \hd{Defaults of the installer on the Pi} \\
+\midrule
+hotspot & A closed network, which only stations with a confirmed key can join. \file{radio0} is
+  10.73.0.1/24 and the clients get 10.73.0.10 to 10.73.0.99. No BEACON until a client asks for one,
+  relay between clients that do not hear each other, and no forwarding until you choose an
+  interface.\\
+client & Joins any network it hears, a hotspot with a confirmed key first. It asks for an IPv4
+  address and an IPv6 prefix and adds an IPv4 default route through the hotspot, which stays
+  behind the default route of the LAN of the Pi (\mref{sec:rpi-web}). It forwards nothing until you
+  choose an interface.\\
+\bottomrule
+\end{tabularx}
+
+\subsection{The uplink}
+
+A hotspot can forward the traffic of its clients to another network through its uplink, which on a
+Pi is its Ethernet or its Wi-Fi, chosen as the interface of the forwarding on the Settings page. With
+\val{NAT} the clients leave with the address of the Pi, which works behind any home router without
+a change. With \val{routed} they keep their addresses, so the network behind the hotspot needs a
+route to the pool of the hotspot through the Pi. That is the way into the HAMNET or the AMPRNet, but
+only with a subnet that was assigned to your hotspot there in place of 10.73.0.0/24, which every
+hotspot has by default. A client can do the reverse for the hosts of its own LAN, which then reach
+the network of the hotspot with the address of the client. What may pass is decided by the firewall
+of the Pi. \details{sec:router}
+
+A hotspot with an uplink carries the traffic of other stations, and its operator is responsible for
+that traffic. Before you open a hotspot to every station or connect it to the internet, read
+chapter~\ref{gs:air} and the notes on unattended stations and third-party traffic in
+\mref{sec:op-roles-law}.

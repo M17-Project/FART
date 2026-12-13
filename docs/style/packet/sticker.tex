@@ -1,0 +1,64 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% \nibblesticker[<options>]{<figure>}: the sticker of FART, the logo with Mr. Nibble standing on its
+% letters, cut along a rounded outline with a raised tab around the figure.
+% Needs LuaLaTeX, \FARTlogo of ham-wordmark.tex, TikZ, graphicx, xparse and the colours of ham-palette.tex
+% (ham-base.sty loads all of them). Read it inside \makeatletter.
+% Options:
+%   dark          navy sticker with white letters and a white rim (default: white sticker, ink letters)
+%   print         print file: the background runs 2 mm past the cut line (bleed) and the cut line is
+%                 drawn in the spot colour CutContour (100 % magenta as its alternate colour); without
+%                 it the sticker is drawn as it looks after cutting, with a thin grey edge
+%   nibble x      centre of the figure as a fraction of the logo width (default 0.53, over the R)
+%   nibble drop   how far the bottom of the figure PDF lies under its soles (default 0.25 mm, the margin
+%                 of packet.py; add the halo width when the figure has one)
+% The logo is set at 64 pt. The cut line keeps at least 3 mm from the letters, the waves and the figure.
+\newif\ifnbst@dark\newif\ifnbst@print
+\pgfkeys{/nbst/.is family,/nbst,dark/.is if=nbst@dark,print/.is if=nbst@print,
+  nibble x/.store in=\nbst@nx,nibble x=0.53,nibble drop/.store in=\nbst@drop,nibble drop=0.25mm}
+\newsavebox\nbst@logo\newsavebox\nbst@fig
+% the spot colour CutContour: a Separation colour space in the resources of every page (LuaTeX)
+\immediate\pdfextension obj {[/Separation /CutContour /DeviceCMYK
+  << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>]}
+\edef\nbst@cutobj{\the\numexpr\pdffeedback lastobj\relax}
+\pgfutil@addpdfresource@colorspaces{/CutContour \nbst@cutobj\space 0 R}
+% \nbst@path{inset}{style}: the outline of the sticker moved inwards by <inset> (pt, negative goes out)
+\newcommand\nbst@path[2]{%
+  \pgfmathsetmacro\xa{\nbst@xa+#1}\pgfmathsetmacro\xb{\nbst@xb-#1}%
+  \pgfmathsetmacro\ya{\nbst@ya+#1}\pgfmathsetmacro\yb{\nbst@yb-#1}%
+  \pgfmathsetmacro\ta{\nbst@ta+#1}\pgfmathsetmacro\tb{\nbst@tb-#1}\pgfmathsetmacro\ty{\nbst@ty-#1}%
+  \pgfmathsetmacro\R{\nbst@R-#1}\pgfmathsetmacro\r{\nbst@r-#1}\pgfmathsetmacro\f{\nbst@f+#1}%
+  \path[#2] (\xa+\R,\ya) -- (\xb-\R,\ya) arc[start angle=-90,end angle=0,radius=\R]
+    -- (\xb,\yb-\R) arc[start angle=0,end angle=90,radius=\R]
+    -- (\tb+\f,\yb) arc[start angle=270,end angle=180,radius=\f]
+    -- (\tb,\ty-\r) arc[start angle=0,end angle=90,radius=\r]
+    -- (\ta+\r,\ty) arc[start angle=90,end angle=180,radius=\r]
+    -- (\ta,\yb+\f) arc[start angle=0,end angle=-90,radius=\f]
+    -- (\xa+\R,\yb) arc[start angle=90,end angle=180,radius=\R]
+    -- (\xa,\ya+\R) arc[start angle=180,end angle=270,radius=\R] -- cycle;}
+\NewDocumentCommand\nibblesticker{O{}m}{\begingroup\pgfqkeys{/nbst}{#1}%
+  \sbox\nbst@logo{\fontsize{64}{64}\selectfont\ifnbst@dark\FARTlogo[inverse]\else\color{fmink}\FARTlogo\fi}%
+  \sbox\nbst@fig{\includegraphics{#2}}%
+  % all lengths in pt: the logo box has the cap height, the waves rise 0.216 em (13.8 pt) above it
+  \pgfmathsetmacro\nbst@W{\wd\nbst@logo}\pgfmathsetmacro\nbst@H{\ht\nbst@logo}%
+  \pgfmathsetmacro\nbst@fx{\nbst@nx*\nbst@W-\wd\nbst@fig/2}\pgfmathsetmacro\nbst@fy{\nbst@H-\nbst@drop}%
+  \pgfmathsetmacro\nbst@xa{-6mm}\pgfmathsetmacro\nbst@xb{\nbst@W+6mm}%
+  \pgfmathsetmacro\nbst@ya{-6mm}\pgfmathsetmacro\nbst@yb{\nbst@H+13.8+3.5mm}%
+  \pgfmathsetmacro\nbst@ta{\nbst@fx-3.5mm}\pgfmathsetmacro\nbst@tb{\nbst@fx+\wd\nbst@fig+3.5mm}%
+  \pgfmathsetmacro\nbst@ty{\nbst@fy+\ht\nbst@fig+3.5mm}%
+  \pgfmathsetmacro\nbst@R{6mm}\pgfmathsetmacro\nbst@r{5.5mm}\pgfmathsetmacro\nbst@f{3mm}%
+  \begin{tikzpicture}[x=1pt,y=1pt,line join=round]
+    \ifnbst@print
+      \nbst@path{-2mm}{use as bounding box,fill=\ifnbst@dark white\else fmpaper\fi}%
+    \else
+      \nbst@path{0}{use as bounding box}%
+      \nbst@path{0}{fill=fmpaper}%
+    \fi
+    \ifnbst@dark\nbst@path{1.8mm}{fill=fmink}\fi
+    \ifnbst@print
+      \begin{scope}\pgfsys@invoke{/CutContour CS 1 SC}\nbst@path{0}{draw,line width=0.25pt}\end{scope}%
+    \else
+      \nbst@path{0.2pt}{draw=fmrule,line width=0.4pt}%
+    \fi
+    \node[inner sep=0pt,anchor=south west] at (0,0) {\usebox\nbst@logo};
+    \node[inner sep=0pt,anchor=south west] at (\nbst@fx,\nbst@fy) {\usebox\nbst@fig};
+  \end{tikzpicture}\endgroup}

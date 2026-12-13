@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-phytest in the manual and its man page (gen-reference.py). */
+TOOL("fart-phytest", 1, "measure the FART PHY profiles in simulation")
+SYNOPSIS("fart-phytest COMMAND [options]")
+P("@prog{fart-phytest} measures the PHY profiles in simulation, with the PHY code of "
+    "@prog{fartd}. It is a developer tool, and on a unit it is useful mainly for 'profiles', "
+    "which prints the profile table with the occupied bandwidth, and for 'cpu' and 'latency', "
+    "which measure the receiver on the CPU of the unit. The output is CSV on standard output. The"
+    " commands are:")
+TABLE("Command", "Output", "24mm")
+ROW("'profiles'",
+    "profile table and occupied bandwidth (@opt{--csv} as CSV)")
+ROW("'per'",
+    "packet error rate against Es/N0")
+ROW("'point'",
+    "Es/N0 at the packet error rate @opt{--target} (default 0.01), one line per profile")
+ROW("'cfo'",
+    "packet error rate against carrier offset at Es/N0 @opt{--to}")
+ROW("'psd', 'aclr'",
+    "spectrum of the burst, and the power in the two next channels (@opt{--chan})")
+ROW("'papr'",
+    "mean level, peak to mean ratio and clipped samples of a burst")
+ROW("'const'",
+    "equaliser output of every symbol, for constellation plots (linear profiles)")
+ROW("'cpu', 'latency'",
+    "receiver CPU cost on one core, and the time per block while a burst comes in")
+ROW("'capture'",
+    "two overlapping bursts: share that decodes with and without capture")
+ROW("'dpd'",
+    "lookup table predistorter against a measured PA table (@opt{--pa-table})")
+ROW("'fe-split'",
+    "receiver front end and back end in two processes, the events in the wire format over a pipe,"
+    " against one process; every frame must be equal (@opt{--iq} 'FILE' for recorded samples)")
+P("The options apply to the commands that use them. The table groups them, and the head comment"
+    " of @file{tools/phytest/phytest.c} describes each in full.")
+TABLE("Options", "Meaning, default", "38mm")
+ROW("@opt{--profile} 'N'",
+    "profile, default all")
+ROW("@opt{--frames} 'N', @opt{--len} 'L'",
+    "frames per point, 300, and MPDU length, 256 bytes")
+ROW("@opt{--from}, @opt{--to}, @opt{--step} 'DB'",
+    "Es/N0 grid, -2 to 20 dB in 1 dB")
+ROW("@opt{--seed} 'S', @opt{--target} 'P', @opt{--csv}",
+    "PRNG seed (1), target PER (0.01), CSV table")
+ROW("@opt{--cfo} 'HZ', @opt{--cfo-max} 'HZ', @opt{--cfo-step} 'HZ'",
+    "constant carrier offset, and the sweep of 'cfo'")
+ROW("@opt{--delay} 'D', @opt{--rand-delay}, @opt{--ppm} 'P'",
+    "timing of the bursts: fixed delay, random delay, clock offset")
+ROW("@opt{--echo} 'D:G[:P]', @opt{--tetra} 'tu|ht', @opt{--fading}",
+    "multipath channels")
+ROW("@opt{--eq} 'FF[:FB]'",
+    "equaliser taps of the linear profiles")
+ROW("@opt{--phase-noise} 'L', @opt{--evm-floor} 'DB'",
+    "phase noise at 10 kHz offset, noise of the transmitter")
+ROW("@opt{--lo-leak}, @opt{--tx-iq}, @opt{--rx-iq}, @opt{--rx-dc}, @opt{--tx-dc}, @opt{--low-if}",
+    "faults and corrections of a zero-IF front end")
+ROW("@opt{--pa} 'M:B[:P]', @opt{--dpd} 'N', @opt{--dpd-loop} 'DB'",
+    "PA model and predistorter")
+ROW("@opt{--rx-iq-comp} 'M', @opt{--cc}, @opt{--code} 'C'",
+    "receiver: I/Q correction, carrier removal, payload code")
+ROW("@opt{--capture} 'DB', @opt{--capture-db} 'DB', @opt{--sir-to} 'DB'",
+    "capture margin and the SIR range of 'capture'")
+P("Without a command, and for a bad option argument, the exit status is 2.")

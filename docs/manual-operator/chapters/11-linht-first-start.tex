@@ -1,0 +1,177 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes platform/linht/systemd, platform/linht/package/files, platform/linht/configs/fartd.ini, src/daemon (station.c, authkeys.c, nodeaddr.c, ctl_cmds.def), tools/keygen and the clock handling of platform/linht/package/install.sh.
+\chapter{First start}\label{ch:linht-first-start}
+
+After the installation the unit starts \FART{} at every boot, and the field UI replaces the stock
+GUI on the display. This chapter shows how to check that the services run, how to set the callsign,
+the frequency and the profile, and how to make the first contact with a second unit over
+\prog{radio0}. The station key is described in chapter~\ref{ch:keys} and the clock in
+section~\ref{sec:first-clock}.
+
+
+\section{What starts at boot}
+
+The installer enables four units, and \prog{fart-field.target} pulls in three more. The following
+table lists them in the order in which systemd starts them, based on their dependencies.
+
+\begin{tabularx}{\linewidth}{P{42mm}L}
+\toprule
+\hd{Unit} & \hd{What it does}\\
+\midrule
+\prog{rtc1-hctosys.service} & sets the system clock from the battery-backed RTC \file{/dev/rtc1},
+  early in the boot and before \val{time-sync.target}\\
+\prog{linht-chargerd.service} & owns the charger chip and offers the battery data and the quiet
+  leases of the charger on the system D-Bus\\
+\prog{linht-gnssd.service} & owns the GNSS receiver and offers the fix and the time on the system
+  D-Bus, and it can set the clock (section~\ref{sec:first-clock})\\
+\prog{fart-field.target} & starts after \val{multi-user.target} and wants the three units below\\
+\prog{fartd.service} & the station daemon. Before it starts, \prog{fart-mode} \val{radio-owner
+  start} stops \prog{linht-zmq-proxy}, because \prog{fartd} opens the PCM devices of the SX1255
+  itself\\
+\prog{fart-field-log.service} & the field logger, after \prog{fartd}: it opens a new session in
+  \file{/var/lib/fart-field} (section~\ref{sec:op-logs})\\
+\prog{fart-field-ui.service} & the field UI on the display and the keypad, after \prog{fartd} and
+  the logger\\
+\bottomrule
+\end{tabularx}
+
+At its start \prog{fartd} reads \file{/etc/fart/fartd.ini} and the file \file{/etc/fart/radio.ini}
+that the SET screen of the field UI writes, starts the RF path helper \prog{fart-linht-ctl}, creates
+the interface \prog{radio0} and opens its control socket \file{/run/fart/fartd.ctl}. When the
+station key is missing, \prog{fartd} makes it and logs its fingerprint.
+
+\prog{fartd.service} restarts \prog{fartd} 5\,s after a failure, and the field UI also restarts
+by itself after a failure. The UI works without \prog{fartd} and shows \val{NO FARTD} in its header
+while \prog{fartd} does not answer.
+
+\section{Checking the station}
+
+Three places tell you whether the station runs: \prog{fart-mode status} for the services,
+\prog{fartctl} for the daemon, and the display.
+
+\begin{enumerate}
+\item Log in over USB (\prog{ssh} \val{root@10.17.x.17}) and show the services:
+\begin{code}
+fart-mode status
+\end{code}
+  Each unit is listed with its state and its enable state. \prog{fart-field.target},
+  \prog{fartd.service}, \prog{fart-field-log.service} and \prog{fart-field-ui.service} should be
+  \val{active}, \prog{linht-gui-test.service} \val{inactive}, and the line of \prog{radio0} shows
+  its address.
+\item Ask the daemon for its state:
+\begin{code}
+fartctl status
+\end{code}
+  Check \field{status.callsign}, \field{status.address} with \field{status.address_state}
+  \val{ok}, \field{status.ipv4}, the profile in \field{status.phy_profile} and
+  \field{status.phy_name}, the carrier in \field{status.rf_center_hz} and the TX power level in
+  \field{status.txpower}. \field{status.tx_enable} is \val{0} with
+  \field{status.tx_inhibit_reason} \val{operator} as long as the link is off, which is the normal
+  state after the start.
+\item Show the stations that the unit hears:
+\begin{code}
+fartctl neighbours
+\end{code}
+  The table is empty until another station transmits on the same carrier and profile.
+\item When something is missing, read the log of the daemon of this boot:
+\begin{code}
+journalctl -b -u fartd -u fart-field-ui
+\end{code}
+\end{enumerate}
+
+\prog{fartctl} prints the answer grouped in sections for people. With \opt{--raw} it prints the
+lines as \prog{fartd} sends them (\val{status.callsign=N0CALL}), and with \opt{--json} one JSON
+object, which is the form for scripts. It exits with status 1 when \prog{fartd} does not answer or
+reports an error. Every command and field is in chapter~\ref{ch:fartctl} and
+chapter~\ref{ch:fields}.
+
+\screen{status}{The STA screen of the field UI: callsign, link state and battery in the header,
+then the carrier with the PA lock, the profile, the RF levels, the IP counters, the GNSS, the CPU
+and the time of the unit.}
+
+The display shows the same state without a PC. Its header has the callsign, the state of the link
+and the battery, and the STA screen has the carrier, the profile, the TX level, the GNSS fix, the
+CPU temperature and the time of the unit. A \val{BAT--} in the header means that
+\prog{linht-chargerd} does not run, and two dashes in the GNSS line mean that \prog{linht-gnssd}
+does not run. The screens and the keys are described in chapter~\ref{ch:linht-field-ui}.
+
+\section{Callsign, frequency and profile}
+
+The installer sets the callsign, and the template sets the carrier to 438.100\,MHz and the profile
+to 1. You can change all three in the field UI, from the shell, or in the files, and the following
+table shows where each change goes and how long it lasts.
+
+\begin{tabularx}{\linewidth}{P{22mm}P{42mm}L}
+\toprule
+\hd{Setting} & \hd{How} & \hd{Where it is kept}\\
+\midrule
+callsign & SET, Callsign & \key{station.callsign} of \file{fartd.ini}, \prog{fartd} restarts\\
+ & installer with \opt{--callsign} & \key{station.callsign}, and the callsign of
+  \file{station.key.pub}\\
+carrier & SET, Freq and Corr Hz & \file{radio.ini}, at once\\
+ & \prog{fartctl} \cmd{freq 438100000} & only in the running \prog{fartd}\\
+profile & SET, Profile & \file{radio.ini}, with a rollback when \prog{fartd} does not come back
+  with it\\
+ & \prog{fartctl} \cmd{profile 3} & only in the running \prog{fartd}\\
+\bottomrule
+\end{tabularx}
+
+A change of the callsign also changes the node address when \key{station.address} is \val{auto},
+because the address comes from the callsign, and with it the address of \prog{radio0}. The other
+stations then see a new station. To change the callsign in the file, edit \key{station.callsign}
+of \file{/etc/fart/fartd.ini} and restart the daemon with \prog{systemctl restart fartd}.
+
+The RF path helper transmits only between 430 and 440\,MHz with the whole bandwidth of the profile
+inside that range, and it refuses a carrier outside of it also at run time. Your licence and the
+band plan of your country decide which part of the band you may use for the bandwidth of the
+profile (section~\ref{sec:op-on-air}). \prog{fartctl} \cmd{profiles} lists the profiles with their
+sample rate and bandwidth.
+
+All stations that want to hear each other must use the same carrier and the same profile, because
+a station decodes only the profiles of its own sample rate. When you change the profile with
+\prog{fartctl} \cmd{profile}, change it on the other units too. A value in \file{radio.ini}
+replaces the same key of \file{fartd.ini}, and deleting \file{radio.ini} brings the values of
+\file{fartd.ini} back at the next start of \prog{fartd}.
+
+\section{First contact}
+
+The first contact needs two units with \FART{} installed and different callsigns, here N0CALL and
+N1CALL. Each unit derives its address from its callsign (section~\ref{sec:link-addresses}), so
+N0CALL gets 10.73.22.253 and N1CALL 10.73.43.106 on \prog{radio0}.
+
+\begin{warning}
+Transmit only with a licence and your own callsign, on a frequency that your band plan allows for
+the bandwidth of the profile. Attach an antenna or a 50\,ohm dummy load to both units before the
+transmitter is switched on.
+\end{warning}
+
+\begin{enumerate}
+\item Check on both units with \prog{fartctl} \cmd{status} that \field{status.rf_center_hz} and
+  \field{status.phy_profile} are the same.
+\item Switch the link on, on both units, by holding the PTT for 1.5\,s or with SET, Link
+  (chapter~\ref{ch:linht-field-ui}). The field UI then switches the transmitter on, and the
+  station starts to send HELLO frames.
+\item Wait until each unit lists the other one. On the shell of N0CALL:
+\begin{code}
+fartctl neighbours
+\end{code}
+  The row of N1CALL shows \field{neighbour.callsign}, \field{neighbour.ipv4},
+  \field{neighbour.last_heard_s} and the signal of its last frame in \field{neighbour.rssi_dbfs}
+  and \field{neighbour.snr_db}.
+\item Ask \prog{fartd} for the address of the other station and ping it over \prog{radio0}:
+\begin{code}
+fartctl resolve N1CALL
+ping -c 5 10.73.43.106
+\end{code}
+\item Compare the fingerprints over another channel and confirm the key of the other unit, as
+  section~\ref{sec:station-key} describes.
+\end{enumerate}
+
+A new installation starts on TX power level 0, the bench level of about $-63$\,dBm on the antenna
+connector (an estimate), because no level was chosen yet. That is enough for two units on one
+desk, and chapter~\ref{ch:txpower} describes the higher levels. \prog{ping}, \prog{ssh} and
+any other IP program work over \prog{radio0} without changes, and chapter~\ref{ch:linht-link-mode}
+connects the laptops of two stations over the same link.
+
+While the field UI runs, it switches the transmitter on and off with the link, so a
+\prog{fartctl} \cmd{tx on} with the link off does not last (section~\ref{sec:ui-tx}).

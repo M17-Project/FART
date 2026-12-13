@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-web in the manual and its man page (gen-reference.py). */
+TOOL("fart-web", 8, "web UI of a FART station")
+SYNOPSIS("fart-web [OPTIONS]")
+P("@prog{fart-web} is the web UI of a station (@see{ch:rpi}). It serves the page from "
+    "@file{/opt/fart/share/web}, asks @prog{fartd} through its control socket, and writes the "
+    "settings into @file{/etc/fart}, after @prog{fartd --check-config} and with a restart of "
+    "@prog{fartd} that puts the old files back when the new ones fail. It needs only Python 3 and"
+    " no internet connection. The unit @file{fart-web.service} runs it on port 8017. The "
+    "installer of the Raspberry Pi enables the unit, and the installer of the LinHT installs it "
+    "disabled, so @prog{systemctl enable --now fart-web} starts it there. The page has no login: "
+    "on a network that you do not trust, put a web server with TLS and a login in front of it "
+    "(@file{tools/web/README.md}).")
+TABLE("Option", "Meaning, default", "36mm")
+ROW("@opt{--listen} 'ADDR:PORT'",
+    "address and port of the page, '0.0.0.0:8017'")
+ROW("@opt{--ctl} 'PATH'",
+    "control socket of @prog{fartd}, @file{/run/fart/fartd.ctl}")
+ROW("@opt{--etc} 'DIR'",
+    "directory of the configuration, @file{/etc/fart}")
+ROW("@opt{--static} 'DIR'",
+    "directory of @file{index.html}, @file{share/web} next to the program")
+ROW("@opt{--service} 'UNIT'",
+    "systemd unit of @prog{fartd}, 'fartd.service'")
+ROW("@opt{--fartctl} 'PATH'",
+    "@prog{fartctl} for the descriptions of the fields, next to @prog{fart-web}, then the 'PATH',"
+    " then the build of the source tree")
+ROW("@opt{--fartd} 'PATH'",
+    "@prog{fartd} for the check of the configuration before a restart, "
+    "@file{/opt/fart/bin/fartd}, and without it the check is skipped")
+ROW("@opt{--log} 'PATH'",
+    "log file of @prog{fartd} to show instead of its journal")

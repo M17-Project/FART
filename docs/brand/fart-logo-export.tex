@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% FART logo files: one page per variant, each page cropped to the logo with a hairline margin and a
+% transparent background. `make brand` turns the pages into build/brand/fart-logo[-stacked][-dark].svg
+% and .png (pdftocairo); "-dark" is for dark backgrounds. Page order must match docs/brand/build.sh.
+\documentclass[11pt,a4paper,oneside]{article}
+\usepackage{ham-base}
+\hypersetup{pdftitle={FART logo},pdfcreator={},pdfproducer={}}
+
+% \exportpage{logo}: ship one page that fits the logo at 72 pt. Margin 0.03 em (2.16 pt) on all sides;
+% at the top 0.216 em (15.55 pt) more, because the waves rise that far above the box (cap height).
+\newcommand\exportpage[1]{{%
+  \setbox0\hbox{\fontsize{72}{72}\selectfont\color{fmink}#1}%
+  \pagewidth=\dimexpr\wd0+4.32pt\relax
+  \pageheight=\dimexpr\ht0+\dp0+15.55pt+4.32pt\relax
+  \hoffset=\dimexpr-1in+2.16pt\relax
+  \voffset=\dimexpr-1in+2.16pt+15.55pt\relax
+  \shipout\hbox{\box0}}}
+
+\begin{document}
+\exportpage{\FARTlogo}
+\exportpage{\FARTlogo[inverse]}
+\exportpage{\FARTlogo[stacked]}
+\exportpage{\FARTlogo[stacked,inverse]}
+\end{document}

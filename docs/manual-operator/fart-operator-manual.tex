@@ -1,0 +1,112 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% FART operator's manual. Build from the repository root: `make manual` ->
+% build/manual/fart-operator-manual.pdf. The chapters in chapters/ are written by hand. The files
+% \refdir/ref-*.tex are made by gen-reference.py from the tables of the code (src/daemon/*.def) at
+% build time and are not stored in the repository. docs/README.md has the rules.
+\documentclass[a4paper,10pt]{article}
+\providecommand\refdir{../../build/manual/ref/}
+\providecommand\figdir{../../build/manual/figures/}
+\providecommand\manualversion{}
+\providecommand\manualdate{}
+% The style of the FART documents (docs/style): fonts, palette, wordmark, title band, the drawing of
+% the LinHT and the packet mascot. build.sh puts docs/style on TEXINPUTS.
+\usepackage[serif]{ham-report}
+\makeatletter\providecommand\linht@fontdir{../style/fonts/linht/}\makeatother
+\usepackage{ham-linht}
+\usepackage{ham-packet}
+\usepackage{fart-manual}   % \prog, \key, \kbd, code, warning, \screen (shared with the guide)
+\docdate{\manualdate}
+\docversion{\manualversion}
+\dockicker{\FART{} \textperiodcentered{} Fast Amateur Radio Transport}
+\doctitle{Operator's manual}
+\docsubtitle{Installation, operation and program reference}
+\docauthor{Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP}
+\doclogo{fart}
+\docfooter{\FART{} operator's manual}
+\AtBeginDocument{\hypersetup{pdftitle={FART operator's manual},
+  pdfauthor={Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP},
+  pdfsubject={Installing and operating FART, Fast Amateur Radio Transport}}}
+\emergencystretch=2em
+
+% ------------------------------------------------------------------ structure
+% The chapters are written with \chapter, \section and \subsection. In this article style a chapter
+% is a numbered section that starts a page, and the two levels below it follow.
+\let\manualsection\section
+\let\manualsubsection\subsection
+\let\manualsubsubsection\subsubsection
+\titleformat{\subsubsection}[block]{\sffamily\normalsize\bfseries\color{fmink}}{}{0pt}{}
+\titlespacing*{\subsubsection}{0pt}{6pt plus 2pt}{1pt}
+\newcommand\chapter{\clearpage\manualsection}
+\renewcommand\section{\needspace{4\baselineskip}\manualsubsection}
+\renewcommand\subsection{\needspace{3\baselineskip}\manualsubsubsection}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+% a part is a line of the table of contents only
+\renewcommand\part[1]{\clearpage\addcontentsline{toc}{part}{#1}}
+\makeatletter
+\renewcommand\l@part[2]{\addvspace{3mm}{\sffamily\bfseries\color{fmdialdark}\MakeUppercase{#1}\par}\nobreak}
+\renewcommand\l@section[2]{\addvspace{1.2mm}{\sffamily\bfseries\@dottedtocline{1}{0em}{2.2em}{#1}{#2}}}
+\makeatother
+% the packet mascot appears once, in the introduction, where the three authors greet the reader.
+% Its figures are drawn by docs/style/packet/packet.py from mascots.json at build time.
+
+% ------------------------------------------------------------------ the generated reference
+% a command: \refcmd{word}, one \refform{word}{args}{summary} per form, the text, \refanswer{...}
+\newcommand\refcmd[1]{\needspace{5\baselineskip}\manualsubsubsection*{\fmcode{#1}}\label{cmd:#1}}
+\newcommand\refform[3]{\par\noindent\hangindent=8mm\hangafter=1{\ttfamily\small fartctl \detokenize{#1 #2}}%
+  \quad{\sffamily\small\color{fmink2}#3}\par}
+\newcommand\refanswer[1]{\par\noindent{\sffamily\small\color{fmink2}Answer: #1.}\par}
+\newcommand\refoutput[2]{\hyperref[#1:#2]{\ifstrequal{#1}{tab}{table }{section }\fmcode{#2}}}
+% the fields of a section or a table: \reffields{sec|tab}{name}{commands}
+\newcommand\reffields[3]{\section{\ifstrequal{#1}{tab}{Table}{Section} \fmcode{#2}}\label{#1:#2}%
+  {\sffamily\small\color{fmink2}Printed by #3.\par}\smallskip}
+\newenvironment{reflist}{\begin{description}[style=nextline,leftmargin=6mm,itemsep=1.5pt,parsep=0pt,
+  font=\normalfont]}{\end{description}}
+\newcommand\reffield[3]{\item[{\fmcode{#1}\ifstrempty{#2}{}{\quad{\sffamily\footnotesize\color{fmdialdark}#2}}}] #3}
+% a key of fartd.ini: \refkey{name}{type and values}{default}{unit}{text}
+\newcommand\refinisection[1]{\section{Section \fmcode{[#1]}}\label{ini:#1}}
+\newcommand\refkey[5]{\item[{\fmcode{#1}\quad{\sffamily\footnotesize\color{fmink2}#2%
+  \ifstrempty{#4}{}{, in #4}\ifstrempty{#3}{}{, default {\ttfamily #3}}}}] #5}
+% an option: \refopt{names}{argument}{key}{text}
+\newcommand\refopt[4]{\item[{\fmcode{#1}\ifstrempty{#2}{}{ {\ttfamily\small\detokenize{#2}}}%
+  \ifstrempty{#3}{}{\quad{\sffamily\footnotesize\color{fmink2}sets \fmcode{#3}}}}] #4}
+
+\begin{document}
+\makeheader
+
+\notebox{This manual covers the software version printed in the footer. Releases are tagged by their
+date, for example \val{v2026.12.13}, the first public one. The text is under the Creative Commons
+Attribution 4.0 International licence.}
+
+\tableofcontents
+
+\input{chapters/00-introduction}
+\part{Operation}
+\input{chapters/10-linht-install}
+\input{chapters/11-linht-first-start}
+\input{chapters/12-raspberry-pi}
+\input{chapters/13-linht-field-ui}
+\input{chapters/14-linht-link-mode}
+\input{chapters/15-roles}
+\input{chapters/16-tx-power}
+\input{chapters/17-on-the-air}
+\input{chapters/18-keys}
+\input{chapters/19-field-test}
+\input{chapters/20-logs}
+% the reference lists its chapters only, without the sections of every field and program
+\addtocontents{toc}{\protect\setcounter{tocdepth}{1}}
+\part{Reference}
+\input{chapters/30-fartctl}
+\input{chapters/31-fields}
+\input{chapters/32-fartd}
+\input{chapters/33-fartd-ini}
+\input{chapters/34-tools}
+\input{chapters/35-linht-files}
+\appendix
+\part{Appendices}
+\input{chapters/40-linht-hardware}
+\input{chapters/41-sx1255-hat}
+\input{chapters/42-link-budget}
+\chapter{References}\label{ch:references}
+\printbibliography[heading=none]
+\end{document}

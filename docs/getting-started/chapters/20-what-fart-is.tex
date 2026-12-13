@@ -1,0 +1,56 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against README.md, src/daemon/config_keys.def ([station] address, [net] ipv4, [mac]
+% hello_interval_ms), src/mac/addr.c (node address from the callsign) and the systemd units of
+% platform/rpi-sx1255.
+\section{What FART is}\label{gs:what}
+
+Several \FART{} stations share one radio channel in the way the stations of a Wi-Fi network share
+theirs. The channel is half-duplex, which means that a station either receives or transmits at any
+one time, so the stations take turns, and a station that has nothing to send only listens. On Linux
+the network is the interface \file{radio0} with IPv4 and IPv6 addresses, and a program that sends a
+datagram to an address on \file{radio0} does not know that a radio carries it.
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\small,
+    box/.style={draw=fmink,fill=fmdiallight,rounded corners=1pt,minimum height=8mm,align=center,
+      inner xsep=2mm},
+    soft/.style={draw=fmink2,dashed,rounded corners=1pt,minimum height=8mm,align=center,inner xsep=2mm},
+    arr/.style={-latex,thick,draw=fmink}]
+  \node[soft] (app) at (0,0) {ping, ssh,\\your program};
+  \node[box,right=8mm of app] (if) {\ttfamily radio0};
+  \node[box,right=8mm of if,minimum width=36mm] (fartd) {\ttfamily fartd\\[-0.5mm]
+    {\footnotesize MAC and PHY}};
+  \node[box,right=8mm of fartd] (sx) {SX1255\\{\footnotesize HAT or LinHT}};
+  \draw[thick,fmink] (sx.east) -- ++(6mm,0) coordinate (ant) -- ++(0,6mm);
+  \draw[thick,fmink] ($(ant)+(0,6mm)$) -- ++(-1.6mm,2.5mm) ($(ant)+(0,6mm)$) -- ++(1.6mm,2.5mm);
+  \draw[arr,latex-latex] (app) -- node[above,font=\sffamily\scriptsize]{IP} (if);
+  \draw[arr,latex-latex] (if) -- (fartd);
+  \draw[arr,latex-latex] (fartd) -- node[above,font=\sffamily\scriptsize]{I/Q} (sx);
+  \node[soft,below=7mm of fartd] (ctl) {\ttfamily fartctl\\[-0.5mm]{\footnotesize web UI, field UI}};
+  \draw[arr,latex-latex] (ctl) -- node[right,font=\sffamily\scriptsize]{control socket} (fartd);
+  \node[soft,below=7mm of sx] (helper) {RF path helper};
+  \draw[arr] (fartd.south east) to[bend right=10] (helper.north west);
+  \draw[arr] (helper) -- (sx);
+\end{tikzpicture}
+\end{center}
+\capt{The parts of a station. The arrows show which part talks to which.}
+\medskip
+
+The station daemon \prog{fartd} does all the radio work in one process. It takes the I/Q samples
+from the SX1255, demodulates and decodes them, which is the physical layer (PHY), and it decides when
+the station may transmit, acknowledges what it received and repeats what was lost, which is the
+medium access control (MAC). A small helper program of the board tunes the SX1255, switches between
+receiving and transmitting and sets the gains on behalf of \prog{fartd}. You talk to the running
+\prog{fartd} through its control socket, with \prog{fartctl} in a shell, with the web UI in a browser
+or, on the LinHT, with the field UI on the display. \detailsch{ch:fartd}
+
+Every station has a node address, a number from 1 to \val{0xFFFE} that the MAC uses on the air in
+place of the long callsign. By default \prog{fartd} derives it from the callsign with a hash, and the
+IPv4 address of \file{radio0} follows from the node address: N0CALL gets the node address
+\val{0x16FD} and the address 10.73.22.253, because \val{0x16} is 22 and \val{0xFD} is 253. Two
+operators who know each other's callsign therefore need not agree on any number first. When two callsigns happen to give the same node address, the station that came later
+moves to a random address by itself and keeps it for the next start. \details{ini:station}
+
+Every station sends a HELLO frame with its callsign every 10\,s, and each station builds its list of
+neighbours from the HELLO frames that it hears. Nothing that \FART{} sends is encrypted. The control
+frames carry a signature instead, which shows which key sent them (chapter~\ref{gs:keys}).

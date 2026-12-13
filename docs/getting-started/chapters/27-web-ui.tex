@@ -1,0 +1,42 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against tools/web/README.md, tools/web/static/index.html (the pages and their rows),
+% tools/web/fart-web.py (the files it writes, the guard of 30 s, port 8017) and
+% platform/rpi-sx1255/systemd/fart-web.service.
+\section{The web UI}\label{gs:web}
+
+The Pi has no display, so it is operated from \prog{fart-web}, a web page that the Pi serves itself
+on port 8017, at \val{http://ADDRESS:8017/}. The page needs no internet connection and works on a PC
+and on a phone. Its head shows the state of the station at a glance, and these pages are below it:
+
+\begin{description}[style=nextline,leftmargin=6mm]
+\item[Status] the transmitter with its switch and the power level, the channel (\val{CLEAR} or
+  \val{BUSY}), the carrier, the profile and the receive gains, the role, and the stations heard.
+\item[Waterfall] the band around the carrier over time, with the recording of the I/Q samples into a
+  file that you can download.
+\item[Stations] the neighbours with their signal, profile and key, the stations that the key policy
+  keeps out, the networks of the hotspots heard and, on a hotspot, its clients.
+\item[Settings] the callsign, the key policy, the carrier and its correction, the profile choice,
+  the receive gains, the transmitter at the start, the role and the forwarding to the LAN.
+\item[Tests] a ping over \file{radio0}, a generator of test traffic and a box for the reading
+  commands of \prog{fartctl}.
+\item[Log] the journal of \prog{fartd}.
+\item[Help] what each value and each action means. A label with a dotted underline also explains
+  itself when you hold the pointer over it.
+\end{description}
+
+\webshot{web-settings.png}{0.85\linewidth}{The upper half of the Settings page. Below it are the role
+and the forwarding to the LAN.}
+
+The Settings page restarts \prog{fartd} with the new settings, and when \prog{fartd} does not come
+back within 30\,s, it puts the old ones back, so a wrong setting does not leave the station without
+its daemon.
+
+\begin{warning}
+\prog{fart-web} has no login, and anyone who reaches its port controls the transmitter. The stations
+of the radio network cannot open it, but on the LAN it trusts everybody. Keep the Pi in a network
+that you trust, and read \mref{sec:rpi-web} before you make the page reachable from
+anywhere else.
+\end{warning}
+
+The same \prog{fart-web} runs on the LinHT, where it is installed but not switched on.
+\details{sec:rpi-web}

@@ -1,0 +1,174 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes platform/rpi-sx1255 (ctl/fart-rpi-ctl.c, rpi.cmake, configs, systemd, package), the Makefile target package-rpi, tools/web (fart-web) and src/radio/alsa.c as the HAT uses it.
+\chapter{Raspberry Pi with the SX1255 HAT}\label{ch:rpi}
+
+The SX1255 HAT of the M17 Project puts the same transceiver as the LinHT on a Raspberry Pi: the
+Semtech SX1255 for the 70\,cm band, with its I/Q samples on the I2S interface and its registers on
+SPI. A Pi with the HAT makes a fixed \FART{} station, for example a hotspot on a roof with its
+Ethernet connected to the HAMNET, which is operated from a web page that the Pi serves itself.
+Appendix~\ref{ch:sx1255-hat} describes the HAT as \FART{} uses it, and
+\file{platform/rpi-sx1255/README.md} of the source tree how to build the installer.
+
+
+\section{What you need}
+
+The list of what you need is in the getting started guide, chapter ``What you need''. These points
+add to it:
+
+\begin{itemize}
+\item The first Raspberry Pi Zero and Zero W are not supported, because their ARMv6 processor runs
+  no 64-bit system. \FART{} was tested on a Raspberry Pi 3 Model B.
+\item The HAT works in revision A and B, and revision B is recommended for a new build. A HAT
+  with an empty ID EEPROM works too, because the installer then adds the overlay to
+  \file{config.txt}.
+\item A Pi 3 on a weak supply or a long thin USB cable reports undervoltage (\prog{vcgencmd
+  get_throttled}), and a voltage dip while the HAT transmits disturbs the samples.
+\item The HAT has separate RX and TX connectors (appendix~\ref{ch:sx1255-hat}). Connect an antenna or
+  a 50\,ohm dummy load to the TX connector before the station transmits.
+\end{itemize}
+
+
+\section{Install}\label{sec:rpi-install}
+
+Each release on the Releases page of the \FART{} repository has the installer together with the file
+\file{SHA256SUMS}. Check the download on your PC before you copy it:
+
+\begin{code}
+sha256sum --ignore-missing -c SHA256SUMS
+\end{code}
+
+Copy the installer \file{fart-rpi-sx1255-VERSION-aarch64.run} to the Pi and run it as root with your
+callsign:
+
+\begin{code}
+scp fart-rpi-sx1255-*-aarch64.run pi@raspberrypi.local:
+ssh pi@raspberrypi.local
+sudo sh fart-rpi-sx1255-*-aarch64.run --callsign N0CALL
+\end{code}
+
+At the end the installer prints the address of the web UI, \val{http://ADDRESS:8017/}. When it had to
+add the overlay, it asks for a reboot, and \prog{fartd} and \prog{fart-web} start after it. The
+transmitter starts switched off, so switch it on in the web UI only after you have checked the
+carrier, the profile and the antenna.
+
+The installer does these steps in this order, and it stops with a message at the first one that
+fails:
+
+\begin{enumerate}
+\item It checks the system, warns on an untested board, and checks the payload.
+\item It reads the ID EEPROM of the HAT (\file{/proc/device-tree/hat/product}). With
+  \val{SX1255 HAT} there, the EEPROM loads the overlay. Without it, the installer adds
+  \val{dtoverlay=sx1255-hat} to \file{/boot/firmware/config.txt} after a comment line that marks it,
+  and keeps the old file as \file{config.txt.before-fart}. It always copies
+  \file{sx1255-hat.dtbo} to \file{/boot/firmware/overlays}. \opt{--overlay yes} adds the line in any
+  case and \opt{--overlay no} never.
+\item It installs the missing runtime packages with \prog{apt-get} (ALSA, libgpiod3, Python~3,
+  \prog{nft} and \prog{ping}).
+\item It stops \prog{fartd} and \prog{fart-web}, copies the old \file{/opt/fart} and
+  \file{/etc/fart} to \file{/var/backups/fart/STAMP}, and puts the programs into \file{/opt/fart}
+  with links in \file{/usr/bin} and the man pages in \file{/usr/local/share/man}.
+\item It writes \file{/etc/fart/fartd.ini} when there is none. An existing one stays, and the
+  template of the new version goes next to it as \file{fartd.ini.new}, so compare the two after an
+  upgrade. A key that the new version does not know is commented out in the existing file, with a
+  line above it that says why, because \prog{fartd} refuses to start with an unknown key.
+\item It replaces \file{role-hotspot.ini} and \file{role-client.ini}, makes the station key when
+  there is none, checks the configuration, and enables and starts \file{fartd.service} and
+  \file{fart-web.service} unless \opt{--no-start} was given or a reboot is needed first.
+\end{enumerate}
+
+\opt{--uninstall} stops and disables both services and moves \file{/opt/fart} to
+\file{/var/backups/fart/STAMP}. \file{/etc/fart} and the overlay line of \file{config.txt} stay,
+because they hold your settings and your key. \opt{--help} lists all options.
+
+The Pi has no battery-backed clock, and the signatures of the control frames carry the time of the
+station (chapter~\ref{ch:keys}). Keep the clock of the Pi right with NTP, and leave
+\key{auth.max_skew_s} at 0 on a Pi without a network.
+
+
+\section{Web UI}\label{sec:rpi-web}
+
+\prog{fart-web} serves the web UI on port 8017 of the Pi, at \val{http://ADDRESS:8017/}. It shows the state of the station at a
+glance (carrier, profile, transmitter, busy channel, the neighbours with their signal), a waterfall
+of the received samples, the keys of the other stations, the settings, simple link tests and the
+journal of \prog{fartd}. The page works on a PC and on a phone, and it needs no internet
+connection. The getting started guide shows its pages, and \file{tools/web/README.md} of the source
+tree describes how it works.
+
+The settings page writes three files, and \prog{fartd} restarts with them after a check:
+\file{/etc/fart/radio.ini} (carrier, correction, profile, receive gains, the transmitter at the
+start), \file{/etc/fart/role.ini} (the role and the forwarding) and the lines \key{station.callsign}
+and \key{auth.mode} of \file{fartd.ini}. The files are those that the field UI of the LinHT writes,
+so the same rules apply (chapter~\ref{ch:linht-field-ui}).
+
+The row \val{Profile choice} selects a fixed profile or the adaptive choice. With the adaptive
+choice the row \val{Profile} gives the start profile, which has to lie in one of the two rate groups,
+25\,kHz (profiles 2 to 6) or 110\,kHz (7 to 13), and the page writes it as \key{phy.profile} and
+\val{snr-v} as \key{mac.rate}, so that the rate selection moves inside that group
+(chapter~\ref{ch:fartd}).
+
+The forwarding between \file{radio0} and the LAN of the Pi depends on the role, and the page sets
+it in two rows. A hotspot forwards the datagrams of its clients to an interface of the Pi
+(\key{uplink.interface}), routed or with NAT, as section~\ref{sec:router-uplink} describes. A client
+gives the hosts of its LAN a NAT into the network of its hotspot (\key{lan.interface}). With the
+forwarding off the page writes \key{lan.interface} \val{none}, which means that the station has no
+wired network behind it, together with \key{lan.ipv4} \val{off}, because \prog{fartd} refuses a NAT
+without an interface. A peer does not forward.
+
+A client puts the IPv4 default route of the Pi through its hotspot (\key{client.route}
+\val{default} in \file{role-client.ini}) with the metric 2048 of \key{client.route_metric}. The
+default route that Ethernet or Wi-Fi of the Pi get from DHCP has a lower metric (100 to 1024), so it
+stays in use, and the Pi keeps its own way to the internet and to its time servers. The route through
+the hotspot takes over only on a Pi without another default route, or when you set
+\key{client.route_metric} to 0 in a section \val{[client]} of \file{fartd.ini}, which the web UI
+does not rewrite.
+
+\begin{warning}
+\prog{fart-web} has no login, and anyone who reaches its port controls the transmitter. It refuses
+every connection whose answers would leave through the radio interface (\key{net.tun_name}), so the
+stations of the radio network cannot use it, but on the LAN it trusts everybody. Only the option
+\opt{--allow-radio} (\val{FART\_WEB\_OPTS} in the systemd unit) opens the page to the radio
+network. Keep the Pi in a network that you trust, or let
+\prog{fart-web} listen on the Pi only and put a web server with TLS and a login in front of it.
+\prog{fart-web} never takes port 80 itself, so such a web server can serve the page on port 80 or
+443.
+\end{warning}
+
+These lines, added with \prog{systemctl edit fart-web}, make \prog{fart-web} listen on
+127.0.0.1:8017 only, where a web server on the Pi can reach it:
+
+\begin{code}
+[Service]
+Environment=FART_WEB_LISTEN=127.0.0.1:8017
+\end{code}
+
+On a LinHT, \prog{systemctl enable --now fart-web} starts the same web UI for the laptop on the USB
+cable. The web UI shows the PA lock and never changes it (chapter~\ref{ch:txpower}).
+
+
+\section{When something does not work}\label{sec:rpi-trouble}
+
+Look first at the head of the web UI, \prog{sudo fartctl status} and \prog{journalctl -u fartd}.
+The table has the rows special to the Pi, and section~\ref{sec:op-trouble} those of every station.
+
+\begin{tabularx}{\linewidth}{@{}P{40mm}L@{}}
+\toprule
+\hd{Symptom} & \hd{What to check and do}\\
+\midrule
+The installer stops & Its last line names the check that failed. A 32-bit system needs a new
+  card with the 64-bit Raspberry Pi OS Lite.\\
+\prog{fartd} does not run after the installation & When the installer added the overlay, the Pi
+  needs a reboot, because the sound card of the HAT appears only after it. \prog{aplay -l} lists
+  the card of the HAT once the overlay is loaded. \prog{journalctl -u fartd} names a line of the
+  configuration that \prog{fartd} refuses.\\
+The web UI does not load & \prog{systemctl status fart-web}, and the address and port 8017 from the
+  end of the installer output. A station of the radio network cannot open it at all (see the
+  warning above).\\
+\val{TX} shows \val{HOT} & The CPU is above \key{safety.max_cpu_temp_c}, 80\,\textdegree C on the
+  Pi, and the transmitter comes back 5\,\textdegree C lower. Give the Pi a heat sink.\\
+Frames are lost at a high SNR, or the samples have gaps & \prog{vcgencmd get_throttled} shows
+  undervoltage on a weak supply. \field{radio.overruns} of \prog{fartctl} \cmd{radio} grows when the CPU does not keep up
+  with the samples (section~\ref{sec:op-trouble}).\\
+\bottomrule
+\end{tabularx}
+
+

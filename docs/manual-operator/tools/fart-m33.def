@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-m33 in the manual and its man page (gen-reference.py). */
+TOOL("fart-m33", 8, "run the front end firmware on the Cortex-M33 of the LinHT")
+SYNOPSIS("fart-m33 [OPTIONS] info|status|live|replay FRAMES")
+P("@prog{fart-m33} runs the firmware @file{fart-m33.elf} on the Cortex-M33 of the LinHT without"
+    " @prog{fartd}, for the check of an installation and for the comparison of the front end on "
+    "the M33 with the one on a PC. 'info' prints the version of the firmware, the version of its "
+    "shared region and the clock of the M33. 'status' prints the status page of the last or the "
+    "running run, also while @prog{fartd} runs the backend 'linht-m33': the load of the M33, the "
+    "frames that waited for the front end, the bursts and their late starts. 'live' receives from"
+    " SAI1, which needs SAI1 bound to the module 'linht-m33' and @prog{fartd} stopped, and "
+    "'replay' takes the radio frames of a file. Both write the events of the receiver into a file"
+    " in the wire format of the front end. @prog{fart-m33} never transmits. The folder "
+    "@file{/opt/fart/share/m33} has the README of the M33 part with the set-up by hand.")
+TABLE("Option", "Meaning, default", "38mm")
+ROW("@opt{-d} 'DEV'",
+    "the shared region, @file{/dev/linht-m33} or @file{/dev/mem}")
+ROW("@opt{-R} 'DEV'",
+    "the RPMsg device of the firmware, @file{/dev/rpmsg0}")
+ROW("@opt{-p} 'N'",
+    "profile, 1")
+ROW("@opt{-r} 'RATE'",
+    "radio frames per second, 125000")
+ROW("@opt{-D} 'N'",
+    "radio rate divided by the sample rate of the profile, 2")
+ROW("@opt{-c} '0|1'",
+    "DC removal, 1")
+ROW("@opt{-b} 'N'",
+    "samples that the receiver takes in one piece, 256")
+ROW("@opt{-C}",
+    "carrier function of the receiver")
+ROW("@opt{-L} 'auto|tcm|ocram'",
+    "'live': place of the receive ring of the eDMA, 'auto'")
+ROW("@opt{-f} 's32|ci16'",
+    "'replay': the frames as S32_LE I and Q, or an I/Q recording of @prog{fartd}")
+ROW("@opt{-k} 'HZ'",
+    "the clock of the M33 that the run needs, any")
+ROW("@opt{-t} 'SECONDS'",
+    "length of the run, 10 for 'live', the file for 'replay'")
+ROW("@opt{-o} 'FILE'",
+    "the events, @file{events.fev}")
+P("The exit status is 0 after a complete run, 1 when a device cannot be opened or the firmware "
+    "does not answer, 2 for a usage error, and 3 when the run ended with an error or lost "
+    "records.")

@@ -1,0 +1,47 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Checked against platform/linht/package/install.sh (callsign prompt), platform/linht/configs/
+% fartd.ini (carrier, profile, PA lock, levels, auth mode), platform/linht/field-ui/src (PTT held
+% FU_PTT_LONG_S = 1.5 s, SEARCHING, CONNECTING, ACTIVE, GOOD and POOR) and the chapters "Install on
+% a LinHT", "First start" and "The field UI" of the manual.
+\section{A LinHT in short}\label{gs:linht}
+
+The LinHT is an open source handheld software-defined radio of the M17 Project that runs Linux
+(\val{linux-radio.eu}). It has the same SX1255 as the HAT, a power amplifier (PA) of 2\,W, a
+display and a keypad. The LinHT cannot be bought today, which is why this guide follows the
+Raspberry Pi. \FART{} runs on the revisions B and C of the LinHT, and revision D has not been tested
+yet. This chapter is for the reader who has a LinHT Rev C with its stock image, and you can skip it
+otherwise.
+
+The installer for the LinHT is \file{fart-linht-revC-VERSION-aarch64.run} on the same Releases
+page. Connect the unit to your PC with a USB-C cable, which makes it a USB network device with the
+address 10.17.x.17 (\prog{ip addr} on the PC shows x). Then copy the file to the unit, log in as
+root and run it:
+
+\begin{code}
+scp fart-linht-revC-*-aarch64.run root@10.17.x.17:/tmp/
+ssh root@10.17.x.17
+sh /tmp/fart-linht-revC-*-aarch64.run
+\end{code}
+
+The installer asks for your callsign and offers a reboot, after which the field UI of \FART{} takes
+over the display and the keypad. The unit starts on 438.100\,MHz with profile 1, like the Pi, and on
+the lowest TX power level, which uses no PA and puts only an estimated $-63$\,dBm on the antenna
+connector. That is enough for a link across a desk and too little to disturb anybody else.
+
+To switch the link on, hold the PTT for 1.5\,s. Three rising notes and the box \val{LINK ON}
+confirm it, and the header shows \val{SEARCHING} until the unit hears another station,
+\val{CONNECTING} while the link is being set up and \val{ACTIVE} when it works in both directions. The
+key \kbd{P2} opens HEAR, the list of the stations heard, and \kbd{ENTER} on a station opens its PEER
+view with a ping, a throughput test and its key.
+
+\screenpair{link-active}{The header shows ACTIVE: the link works in both directions.}
+  {hear}{HEAR lists the stations that the unit hears, with their signal.}
+
+For more than a desk the levels from 50\,mW to 2\,W use the PA, and a level of 3\,W is there after
+you raise the drive limit (\mchap{ch:txpower}). All levels with the PA stay locked until you
+open the PA lock in SET by holding \kbd{ENTER} for 2\,s and confirming that the antenna is attached. A PA
+that transmits into an open connector can be damaged. That is why the lock exists, and why the web
+UI only shows it and never opens it. In the field the UI plays a tone that rises with the signal of the
+other unit while you turn a directional antenna, and it rates the link as \val{GOOD} or \val{POOR}.
+A laptop on the USB port of each unit can reach the laptop of the other station over the link
+(the link mode). \detailsch{ch:linht-field-ui}

@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: CC-BY-4.0
+\section{About this guide}\label{gs:intro}
+
+\FART{} (Fast Amateur Radio Transport) is a packet radio network for radio amateurs that carries IP
+on the 70\,cm band. We started it in 2026 because we wanted a link between two stations that is fast enough for
+ordinary network programs. \prog{ping}, \prog{ssh} or a game over UDP then work over the radio
+without any change, because each station appears in Linux as a network interface named
+\file{radio0}.
+
+This guide is for a radio amateur who has never heard of \FART{}. The first part, Quick start, takes
+you from a Raspberry Pi with the SX1255 HAT to a first link in about half an hour, and it ends with a
+short chapter on the LinHT handheld. The second part, Quick learn, explains how \FART{} works in
+principle, which settings matter and what makes a link reliable. It explains the terms as it goes,
+so you need no more than the knowledge of a licensed radio amateur and a little Linux.
+
+The guide is not a reference. Most chapters end with the place in the operator's manual where you
+find every detail, every option and every key of the configuration. In the PDF these references are links into the manual
+when both files are in one folder.
+
+\begin{note}
+\FART{} is still experimental. The link between two stations, the hotspot with its clients and the
+signed control frames work. The formats on the air may still change between versions, though, so keep all stations of a network
+on the same version.
+\end{note}

@@ -1,0 +1,505 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes platform/linht/field-test (field-test.py as fart-field-test, field-test-analyse.py), configs/field-test.conf, systemd/fart-field-test@.service and the field test screens of platform/linht/field-ui.
+\chapter{The field test}\label{ch:linht-field-test}
+
+The field test measures a \FART{} link between two LinHT units across several profiles and transmit
+power levels, while the operators only start it and later read the result. We wrote it because a
+test of many profiles by hand takes hours in the field, and because a program runs the same steps
+and records the same measurements at each site, so that the results of two sites can be compared.
+This chapter explains how to prepare, start and stop the test and what the two units do, then how
+to read and share the results, and it ends with the safety rules around the PA.
+
+The program on the unit is \prog{fart-field-test}, started by the field UI as the systemd unit
+\prog{fart-field-test@quick.service}, \prog{fart-field-test@full.service} or
+\prog{fart-field-test@all.service}. It runs its own \prog{fartd} for each step, so the normal
+\prog{fartd.service} stops for the time of the test and starts again after it. Its configuration is
+\file{/etc/fart/field-test.conf}, whose keys are listed in chapter~\ref{ch:linht-files}, and its
+options are in section~\ref{tool:fart-field-test}.
+
+
+\section{What it measures}\label{sec:ft-measures}
+
+A run of the test is a list of steps, and each step is one PHY profile at one TX power level, for
+example \val{P1 2W} or \val{P9 b+9}. Both units run the same tests in each step on a fixed timeline,
+in this order:
+
+\begin{enumerate}
+\item The noise, measured while both transmitters are off.
+\item A ping of 56\,bytes in both directions, in the schedules FULL and ALL only.
+\item The packet error rate (PER) in both directions, from broadcast test frames of 256\,bytes
+  without acknowledgement, with the I/Q samples of the receiver kept for a later analysis. The
+  receiver reads its counters at the start of the slot and the sender starts 0.5\,s later, so that
+  a small error of the clocks does not count the first frames as lost.
+\item The goodput in both directions, from MSDUs of 1500\,bytes that the other unit acknowledges.
+\item In FULL and ALL also the goodput with aggregation, 16 frames per channel access.
+\end{enumerate}
+
+For every frame the test records the received signal strength indicator (RSSI), the SNR, the error
+vector magnitude (EVM, a measure of how far the received symbols are from their ideal places) and
+the carrier frequency offset (CFO), and it records the battery of each
+unit once per second. The receiver of each unit sets its gain for every step so that the bursts of
+the other unit arrive at about $-$25\,dBFS, because at short range the PA levels would overload a
+receiver at full gain. A failed step that meets the overload criteria below is reported as
+\val{RX overload} instead of \val{no link}, so that you can tell an overloaded receiver from a link
+that is too weak.
+
+The plan works with the level x at which a unit would receive the other one at the bench level and
+at full gain, which means both attenuators at 0\,dB, the LNA at 48\,dB and the PGA at 24\,dB. Each
+frame of a known TX level and a known gain gives
+$x = \mathrm{RSSI} + R - (P_\mathrm{level} - P_\mathrm{bench})$, where R is the gain reduction of the
+receiver, taken first from the two attenuators, then from the LNA and then from the PGA. A level L
+is then expected at $x + (P_L - P_\mathrm{bench}) - R$, and each step gets the R that puts it at
+\val{rx_target_dbfs}. The target of $-$25\,dBFS leaves room for the peak to mean ratio of 64-QAM and
+a margin to clipping. A step counts as overloaded when its frames come near full scale, when there
+is energy without frames, or when frames with a bad CRC arrive at a high level, with the thresholds
+of \file{field-test.conf} (chapter~\ref{ch:linht-files}).
+
+The test has three schedules, which differ in the profiles and in the time they may take:
+
+\begin{tabularx}{\linewidth}{@{}P{18mm}P{38mm}L@{}}
+\toprule
+\hd{Schedule} & \hd{Profiles} & \hd{Time}\\
+\midrule
+\val{QUICK} & 1, 2, 4, 8, 11 & at most 5\,min, without the ping and the aggregated goodput\\
+\val{FULL} & 1, 2, 3, 4, 7, 8, 9, 10, 11 & at most 15\,min\\
+\val{ALL} & as FULL & no limit, every level that suits the distance\\
+\bottomrule
+\end{tabularx}
+
+The time budget starts when the second unit starts, and it includes peer discovery, planning and the
+end of the run. The units do not run every level of every profile. From the path loss that both of them
+measure before the first step, they leave out the levels that would be too strong for the receiver
+even at its largest gain reduction and those that would be too weak to link. Of the rest the plan
+takes the strongest level, the weakest level that links and one in the middle, profile 1 first, and
+then adds the other profiles while they fit into the time. The steps that do not fit are shown as
+\val{not in the time budget}. Each unit runs its own radio backend, and the plan skips the
+profiles 7 to 13 when either unit uses \val{linht-m33}, which runs at 125\,kS/s only. On the command line \val{fart-field-test plan -v} prints the timelines
+and the selection of each schedule without transmitting.
+
+\section{Preparation}\label{sec:ft-prep}
+
+The expected range of each profile and power level, which helps you choose the place of the
+test, is in chapter~\ref{ch:link-budget}.
+
+Prepare both units in the same way before you go out:
+
+\begin{enumerate}
+\item Check that your licence covers the frequency, the bandwidth of the 110\,kHz profiles and the power,
+  and that the callsign in \key{station.callsign} is your own (section~\ref{sec:ui-set}).
+\item Set the same carrier on both units in SET, \val{Freq}. The test takes only the carrier and the
+  correction from the settings of the unit and chooses the profiles and the levels itself. A run whose
+  profiles do not fit into the band of \file{field-test.conf} at that carrier does not start.
+\item Charge both batteries. The test does not start below 7.0\,V and ends a run below 6.8\,V or
+  10\,\% state of charge.
+\item Decide whether the test may use the PA. For the PA levels open the PA lock in SET on both units
+  (section~\ref{sec:ui-set}), and attach the antenna before you answer the antenna question. Without
+  the PA the test runs only the two levels without the PA, which are estimated at about $-$63
+  and $-$54\,dBm and therefore link only over a short path.
+\item Keep at least 4\,GB free on the unit, because the test keeps up to 1000\,MB of I/Q samples
+  per run and stops recording them below that free space.
+\item Agree with the other operator on the schedule, the time, the direction of the antennas and a
+  way to talk, for example a phone.
+\end{enumerate}
+
+\section{Caller and listener}\label{sec:ft-roles}
+
+Each unit is either the caller or the listener, which the operator chooses in the UI. The two fit a test in which one
+unit stays at a base and the other one is taken from site to site:
+
+\begin{itemize}
+\item The \val{LISTENER} stays in place and may be left alone where your licence allows an
+  unattended station (section~\ref{sec:op-on-air}). Its \prog{fartd} starts with the
+  transmitter off and with the receiver at full gain, and it listens without a time limit. When it
+  decodes the HELLO of a station that has an IPv4 address, it switches the transmitter on and
+  answers, starting at its strongest allowed level. After 120\,s without a message of the caller it
+  goes silent again, and after every run, complete or not, it goes back to silent listening until
+  you stop it. Without the PA its strongest level is b+9, about $-$54\,dBm, so a caller that it hears
+  only at the PA levels of the caller will not hear the answer (section~\ref{sec:ft-no-pa}).
+\item The \val{CALLER} is taken to the new site. It sends 3 HELLOs at each level, starting at the
+  strongest allowed level and going one level down after each three, and after the weakest level it
+  starts again at the strongest, until the listener answers. The caller leads the run and shows the
+  result at the end, and the next run is started from its UI at the next site.
+\end{itemize}
+
+Within a run the leading unit is called A and the other one B in the records, and the caller is
+always A.
+
+\subsection{Peer discovery}
+
+Each unit starts its own \prog{fartd} on profile 1 and sends a HELLO every \val{wait_hello_s}. Without a role, the TX level
+changes with each HELLO, through the levels without the PA and then the PA levels when the
+interlock allows them. The receiver starts at full gain and reduces it only for frames or energy
+that are much too strong. When a unit decodes the HELLO of a station with an IPv4 address, it sends
+a \val{hello} message over UDP on \prog{radio0}, port 17030.
+
+Every control message carries its sender as callsign and node address, for example
+\val{N0CALL-0x16fd}. The node address is unique in a \FART{} network, so two units with the same
+callsign still tell each other apart, and a runner drops only the messages with its own callsign
+and node address. Every message also carries the TX level it was sent at, so the receiver learns
+the path loss from the RSSI of the frame. The receiver trusts that level only for a frame without
+the MAC retry flag that did not wait in the queue, because a repeated or delayed frame may leave at
+another level than its message says.
+
+The unit that has waited longer is A. It sends the plan with the run id, the schedule, its radio
+backend and the PA permission of both units, and B accepts it with its own backend. From then on each unit sends its control messages at
+the lowest level that the other unit reports with \val{ctl_margin_db} above the limit of profile 1,
+and one level higher after \val{ctl_raise_s} without an answer. B measures the offset of its clock
+to the clock of A from five exchanges and keeps the one with the shortest round trip, and A makes
+the level plan from the path loss of both directions.
+
+The steps then run block by block, one profile with its levels per block. A sends \val{next}, both
+units start \prog{fartd} with that profile, find each other and run the levels on a fixed timeline
+without a new start of \prog{fartd}. At each level both units change the TX level and the RX gain
+at run time, and a probe of 2\,s corrects the RX gain from the RSSI of the other unit before the
+tests begin. B sends its summary of each step, and A decides the verdict. A unit that does not hear
+the other one at the end of a step goes back to profile 1 at the control level and searches there.
+
+The test never compares the wall clocks of the units. All times of a run are on the monotonic clock
+of A, B corrects its own clock with the measured offset at the meeting and at each checkpoint. At a
+checkpoint B sends its clock query only when its own queue is empty, so that the query does not wait
+behind its answer to A, takes the exchange only when its round trip is below 0.45\,s and not much
+longer than the best one of the meeting, and moves its clock by half of the measured offset, at most
+by what two crystals can drift since the last correction (50\,ppm). Every log line carries \val{t_rel}, the time since the start of the run. Each control message fits
+into one MPDU of at most 1200\,bytes, so it is never fragmented, and verdicts and summaries are
+repeated until the other unit confirms them.
+
+\section{Starting from the field UI}\label{sec:ft-start-ui}
+
+Start the listener first, then the caller. On each unit do these steps:
+
+\begin{enumerate}
+\item Open TEST with \kbd{P1} or \kbd{P2}, select \val{Field test} and press \kbd{ENTER}.
+\item Choose the schedule, \val{QUICK}, \val{FULL} or \val{ALL}, with \kbd{UP} and \kbd{DOWN} and
+  press \kbd{ENTER}. The bottom line shows on its right the radio backend that the test will
+  use, \val{hwd} or \val{m33} (SET, Backend).
+\item Choose the role, \val{LISTENER} or \val{CALLER}, and press \kbd{ENTER}. The UI proposes the role
+  chosen last in this UI session, and \val{CALLER} at first. \kbd{ESC} goes back to the schedule.
+\item Read the next screen. Its second line says whether \file{field-test.conf} allows the PA, and
+  below the question \val{Antenna attached to the connector?} it shows the carrier, which must be the
+  same on both units.
+\item Choose \val{Yes: start} when the antenna is attached, which allows the PA steps, or
+  \val{No: start without PA}, which skips them. \kbd{ESC} cancels and nothing starts. On the
+  listener the last line \val{without PA: weak answer} turns amber when the listener would start
+  without the PA, either because \val{No} is selected or because the configuration does not allow
+  the PA. Such a listener answers a caller at most at b+9.
+\end{enumerate}
+
+\screen{ft-ask-listener}{The antenna question of a listener with \val{No: start without PA} selected.}
+
+The UI then writes the role and the antenna answer into \file{/run/fart-ftest/} and starts the
+systemd unit of the schedule, and it shows the run screen. The schedule of the caller applies to the
+run, because the listener takes the plan of the leading unit.
+
+\section{Starting from the shell}\label{sec:ft-start-cli}
+
+On the unit, the same start without the UI needs the role file, for the PA steps also the antenna
+file, and then the systemd unit of the schedule. The runner reads both files once at its start, and it
+accepts them only when they are at most 120\,s old:
+
+\begin{code}
+mkdir -p /run/fart-ftest
+echo "role=caller time=$(date +%s)" > /run/fart-ftest/role
+echo "antenna=yes time=$(date +%s)" > /run/fart-ftest/antenna
+systemctl start fart-field-test@quick.service
+\end{code}
+
+Write the antenna file only when the antenna is on the connector, because it is part of the PA
+interlock (section~\ref{sec:ft-safety}). Without a role file, both units search for each other and the
+one that has waited longer leads. These commands of \prog{fart-field-test} help around a test:
+
+\begin{code}
+fart-field-test status          # the state and the results of the last run
+fart-field-test plan -v         # the steps of each schedule, changes nothing
+fart-field-test pa-allow yes    # allow the PA in field-test.conf (no: forbid it)
+\end{code}
+
+\section{While it runs}\label{sec:ft-running}
+
+During the test the UI ignores all keys except \kbd{UP} and \kbd{DOWN}, which scroll the list of
+steps, and it writes every key press into the log. A burst of the PA can produce a false key press,
+so a key must never stop the test. The note \val{HOLD SIDE 1.5s=STOP} reminds you how to stop it.
+When the UI starts while a field test runs, it opens the run screen at once.
+
+The first line of the run screen shows the schedule and the role, the step out of the number of
+steps, and the state at the right. The lines below depend on the state:
+
+\begin{tabularx}{\linewidth}{@{}P{20mm}L@{}}
+\toprule
+\hd{State} & \hd{What the screen shows}\\
+\midrule
+\val{RX} & the listener listens silently: \val{LISTENING (no TX)}, or \val{LISTENING, no PA} when it
+  was started without the PA, then the number of runs so far and the outcome of the last one, for
+  the operator who comes back. When callers were heard since the last run and none of them led to a
+  run, the second line says how many and the SNR of the last one instead, for example
+  \val{heard 2x 6dB, no link}\\
+\val{TX} & the caller searches (\val{CALLING} with its TX level), or the listener has heard a caller
+  and answers (\val{ANSWERING} with its TX level, then \val{caller 6dB} with the SNR of the caller's
+  HELLO, and \val{, no PA here} in amber when the listener has no PA). After 30\,s in which it has
+  decoded nothing, the caller shows \val{no reply} with the time of the call and the range of its
+  levels, for example \val{no reply 04:12 b+9-2W}. When the channel at the caller carries a foreign
+  signal, the line shows \val{QRM 45\%} in amber instead: the caller does not transmit over it and
+  waits, and the snapshot described in section~\ref{sec:ft-results} records the signal\\
+\val{WAIT} & a unit without a role waits: \val{wait for peer} with the waiting time, then the TX
+  level and the RX gain reduction of the search, or the outcome of the last run\\
+\val{RUN} & the step (profile and level) and the test that runs now, then \val{LINK} with the state,
+  the SNR in dB and the level of the last frame in dBFS\\
+\val{done}, \val{stopped}, \val{failed} & the summary: \val{ok}, \val{no} and \val{skip} with the
+  number of steps passed, failed and skipped, the reason of the end, and the list\\
+\bottomrule
+\end{tabularx}
+
+The fourth line shows the plan once it exists, with the levels of the plan and the expected time, for
+example \val{plan b+9-2W 4.6m}. Before the plan it says whether the PA steps can run, or
+\val{no PA:} with the reason (\val{config}, \val{no antenna}, \val{no battery} or \val{other unit}). The fifth line has
+the battery voltage, the battery power in W and the time since the start. A warning of the runner,
+for example about the clock, comes in red below it.
+
+The list at the bottom has one line per step, with a mark in front: a green check for a step that
+passed, a red cross for a failed one, a grey dash for a skipped one and a grey dot for a step that has
+not run yet. A passed step shows the SNR, the goodput in kbit/s and the PER in percent when it is 1\,\% or more, for
+example \val{30dB 141k} followed by a PER of 2\,\%, and in FULL and ALL the goodput with aggregation after a slash
+(\val{30dB 118/163k}). A failed step shows its reason, and a step that has not run yet shows the RX
+gain reductions of A and B in dB that the plan gives it. The skipped steps are counted at the end of
+the list, one line per reason: \val{too weak}, \val{too strong}, \val{no time}, \val{no PA},
+\val{after no link} (the weaker profiles of the same level after a step without a link) and
+\val{battery}.
+
+The reasons of a failed step have these meanings:
+
+\begin{tabularx}{\linewidth}{@{}P{34mm}L@{}}
+\toprule
+\hd{Reason} & \hd{Meaning}\\
+\midrule
+\val{no link} & the units did not find each other in the step\\
+\val{link lost} & they found each other, but no test passed\\
+\val{one way A>B only} & only one direction worked (or \val{B>A})\\
+\val{PER} and a percentage & more than half of the test frames were lost\\
+\val{no goodput} & no MSDU of the goodput test was acknowledged\\
+\val{low SNR} (added) & the SNR was below the limit of the profile\\
+\val{RX overload A} & the receiver of A (or B) was overloaded, so the gain was wrong\\
+\bottomrule
+\end{tabularx}
+
+Both units play sounds, so that an operator who stands away from the unit knows what happens. A
+melody plays when the first measurement begins, a short beep at every further step, two low beeps
+when a run ends without a result and the units search again, and an end melody once at the end,
+rising when the run was complete and falling when it was stopped or failed. The listener plays only
+the start and the end of each run, so it stays quiet while it waits. The sounds play at the
+volume of \val{Tone vol} on the SET screen of the field UI, with the same level as the tones of
+the UI (section~\ref{sec:ui-tones}). The test reads the volume from \file{ui.conf} before every
+sound, so a change in SET applies to the next one, and at 0\,\% it plays nothing.
+
+A run ends with \val{peer lost} after 180\,s without an answer on the control channel, and the units
+then search again. After 3 runs without a result the test gives up. After a complete run the
+caller shows the summary and stops transmitting, while the listener goes back to silent listening.
+\prog{fartd.service} starts again on both units, and the field UI switches its transmitter off while
+the link of the UI is off (section~\ref{sec:ui-tx}).
+
+\subsection{A listener without the PA}\label{sec:ft-no-pa}
+
+A listener started with \val{No: start without PA} answers at b+9, about 87\,dB below the 2\,W of a
+caller, so a caller that the listener hears only at its PA levels never decodes the answer, and the
+listener goes silent again after 120\,s while the caller keeps calling.
+
+The runner never lets the listener answer with the PA in this case, because the PA may transmit only
+when the operator of that unit has opened the PA lock and answered yes to the antenna question.
+Instead, both screens show the case. The listener shows \val{LISTENING, no PA}, and while it answers it shows the SNR of the
+caller with \val{no PA here}. Back at listening it shows how many callers it heard without a run.
+The caller shows \val{no reply} with the time and its levels. When the caller sees \val{no reply}
+while it calls up to a PA level, and the listener may have been started without the PA, come closer
+or start the listener again with \val{Yes: start}. The session log of the listener has the event
+\val{answer_no_pa} with the callsign and the SNR of the caller for each such answer.
+
+\screen{ft-listen-nopa}{The listener without the PA after two callers that it heard and that led to
+no run.}
+
+\screen{ft-answer-nopa}{The listener without the PA while it answers a caller heard at 6\,dB SNR.}
+
+\screen{ft-call-noreply}{The caller after 4 minutes without a reply, on levels from b+9 to 2\,W.}
+
+\screen{ft-call-qrm}{The caller on a channel where foreign signals filled 45\,\% of the last 10\,s:
+it waits and does not transmit over them.}
+
+\section{Stopping it}\label{sec:ft-stop}
+
+Hold the side button for 1.5\,s. The UI then stops the test, the runner tells the other unit, which
+ends its run too, and both units play the falling end melody. \prog{fartd.service} starts again after
+the test, and the PA enable line is driven low on a unit whose configuration allows the PA. The test
+also stops by itself on a low battery, and a voltage drop of more than 0.8\,V below the idle voltage in
+a PA step switches to the lowest level at once and skips the remaining PA steps.
+
+These battery checks need the readings of \prog{linht-chargerd}. When the runner gets no reading at
+its start, it allows no PA step in the session, shows \val{no PA: no battery} and the warning
+\val{no battery reading}, and runs only the levels without the PA. When the daemon stops answering
+during a run, the remaining PA steps of the run are skipped with the reason
+\val{no battery reading}. Start \prog{linht-chargerd.service} and the test again in that case.
+
+\begin{notyet}
+In this version the side button stops only the schedules QUICK and FULL, because the UI does not
+stop the unit of the schedule ALL. Stop an ALL run on the command line of the unit, as shown below.
+\end{notyet}
+
+From the command line, \val{systemctl stop} with the unit of the schedule stops the test in the same
+way as the side button, for example for the schedule ALL:
+
+\begin{code}
+systemctl stop fart-field-test@all.service
+\end{code}
+
+\section{Results}\label{sec:ft-results}
+
+Each run has its own directory on each unit, which is never reused,
+\file{/var/lib/fart-ftest/<run id>-<unit>/}. The run id is the UTC time of the plan, for example
+\val{20261120T093700Z}, and the unit is the callsign and the node address, for example
+\val{N0CALL-0x16fd}, so two units with the same callsign still have their own directories. The
+directory holds these files:
+
+\begin{tabularx}{\linewidth}{@{}P{38mm}L@{}}
+\toprule
+\hd{File} & \hd{Content}\\
+\midrule
+\file{meta.json} & role, peer, PA interlock, software revision, configuration, GNSS fix of the field
+  logger, clock check\\
+\file{events.jsonl} & the events of the run\\
+\file{steps.jsonl} & one line per step with every test\\
+\file{battery.jsonl} & the charger daemon once per second\\
+\file{frames-<step>.jsonl} & one record per frame with RSSI, SNR, EVM and CFO\\
+\file{fartd-<step>.ini}, \file{.log} & the configuration and the log of each \prog{fartd}\\
+\file{iq/} & the I/Q samples of the PER tests at the sample rate of the profile, 16-bit integers
+  with full scale 32767 (\val{iq_format} \val{sc16}) or 32-bit floats (\val{cf32}), each with a
+  JSON side file, and the SigMF snapshots of the busy channel detector
+  (\file{*-busy.sigmf-data} and \file{.sigmf-meta}: the second before and the two seconds after
+  the channel turned busy)\\
+\file{summary.json} & the result of the run\\
+\bottomrule
+\end{tabularx}
+
+The field test never transmits over a foreign signal, but a run that cannot start because of one
+is a result too: the event \val{channel_busy} in the session file and in \file{events.jsonl} has
+the share, the carrier and the levels, and the snapshot in \file{iq/} lets you find out at home what
+transmitted. A snapshot taken before a run started is in \file{/var/lib/fart-ftest/iq/}.
+
+The session file \file{/var/lib/fart-ftest/session-<start>-<callsign>.jsonl} ties the runs of one
+start together, which helps with the listener that runs many of them. The state for the UI is in
+\file{/run/fart-ftest/}, and \val{fart-field-test status} prints it.
+
+\subsection{Reading the summary}
+
+The analysis runs on a PC with Python 3, from the \FART{} repository. Copy \file{/var/lib/fart-ftest}
+of both units over their USB links first, then run the analysis on both copies:
+
+\begin{code}
+rsync -a root@10.17.17.17:/var/lib/fart-ftest/ data/unit-a/
+rsync -a root@10.17.18.17:/var/lib/fart-ftest/ data/unit-b/
+platform/linht/field-test/field-test-analyse.py -o report data/unit-a data/unit-b
+\end{code}
+
+The program finds the run directories at any depth, merges the two units by the run id and writes
+\file{report/<run id>/summary.md} and \file{summary.csv} for each run. \opt{--run} limits it to one
+run id, and \opt{--plots} also draws \file{plots.png} with the SNR, the PER, the goodput and the
+battery power per step, which needs matplotlib. Without \opt{-o} the output goes to
+\file{field-test-report}.
+
+\file{summary.md} starts with one line per unit, which gives its callsign, node address, schedule,
+PA status (and why the PA was not allowed), radio backend, software revision, I/Q recording size and outcome, and
+its GNSS position at the start. It also warns when the clock of the unit was not set. Then come the
+counts of the steps passed, failed and skipped, and a table with one row per step.
+
+The step table shows the step and its name, the verdict and the reason. For each direction it gives
+the SNR, RSSI, EVM and CFO at the receiving unit, the PER, the ping round trip time and loss, the
+goodput with and without aggregation and the retries. For each unit it gives the noise floor, the RX
+gain reduction, the battery power, the voltage drop and the lowest battery voltage, and the row ends
+with the GNSS position. Columns without any value are left out of the Markdown table, while
+\file{summary.csv} has all of them for a spreadsheet.
+
+The values of the table are defined as follows. SNR, RSSI, EVM and CFO are the means over the frames
+of the PER test at the receiving unit. PER is the share of the planned test frames that did not
+arrive. Goodput is the acknowledged MSDU payload at the sending unit per second, with frames of
+1500\,bytes and aggregation off, and the aggregated goodput uses 16 frames per access. The battery
+values come from the charger daemon at 1\,Hz over the step, and the voltage drop is the idle battery
+voltage before a PA step minus the lowest voltage in it. RSSI is in dBFS and depends on the gain of
+the receiver, so compare the SNR between sites and not the RSSI.
+
+\section{Sharing your results}\label{sec:ft-share}
+
+We collect the results of field tests from other stations, because the profiles have so far been
+measured over only a few paths. A result helps most with the run directories of both units and a
+short description of the place.
+
+Copy the run from each unit over its USB link into one directory on the laptop, without the I/Q
+samples, and add the report of section~\ref{sec:ft-results}. The run id is the same on both units.
+\val{fart-field-test status} on the caller prints it as \val{run} or \val{last_run}, and
+\val{ls /var/lib/fart-ftest} on a unit lists all its runs. With the run id of the example and the
+USB addresses of your two units (section~\ref{sec:ft-results} uses 10.17.17.17 and 10.17.18.17):
+
+\begin{code}
+RUN=20261120T093700Z
+mkdir -p share
+rsync -a --exclude iq/ "root@10.17.17.17:/var/lib/fart-ftest/$RUN-*" share/
+rsync -a --exclude iq/ "root@10.17.18.17:/var/lib/fart-ftest/$RUN-*" share/
+platform/linht/field-test/field-test-analyse.py --run $RUN -o share/report share
+tar -cJf fart-ftest-$RUN.tar.xz share
+\end{code}
+
+The I/Q directory is left out because it holds up to 1000\,MB per run and unit (\val{iq_budget_mb}
+in \file{field-test.conf}), which is too much for an attachment. Keep it on the unit or on the laptop
+until somebody has looked at the result, because some questions about a step can be answered only
+from its samples, and we then ask for the files of that step.
+
+The session of the field logger adds the GNSS track, the battery and the state of the units between
+the runs, which helps when a test ran on the move or when the units searched for each other for a
+long time. A new session opens at every boot and every \prog{fart-mode on}
+(section~\ref{sec:op-logs}), so the session of the test is the last one that started before it. List
+the sessions and copy that one into the same directory before you run \prog{tar}, for example:
+
+\begin{code}
+ssh root@10.17.17.17 ls /var/lib/fart-field
+rsync -a root@10.17.17.17:/var/lib/fart-field/20261120T091200Z-N0CALL share/
+\end{code}
+
+Before you send the archive, think about the positions in it, because they are personal location
+data. The field test writes the GNSS fix of the unit into \file{meta.json}, into every line of
+\file{steps.jsonl} and into the events of the run, the report shows it in \file{summary.md} and
+\file{summary.csv}, and the samples of the field logger are a track of the unit every 5\,s. With a
+unit that stood at your home this is your address. The issues of the \FART{} repository are public,
+so it is your decision what you publish there: you can leave out the field logger, or attach no
+archive at all and write in the issue that you have one, and we agree there on another way to
+send it.
+
+Send the result as an issue of the \FART{} repository on GitHub
+(\url{https://github.com/M17-Project/FART/issues}), with the archive attached, or with a link to it when
+it is too large to attach. A few lines are enough for the description:
+
+\begin{itemize}
+\item the callsigns of the two units and which of them was the caller
+\item the type of the place of each unit, for example a hill, a town, flat land or a forest, and
+  whether the units saw each other
+\item the antennas and their height above the ground
+\item the distance between the units
+\item the schedule and what happened, for example steps that failed, a run that had to be repeated
+  or anything that surprised you
+\end{itemize}
+
+Results of other tests, for example a run of \prog{fart-pa-test} or a measurement over a cable on
+the bench, are welcome in the same way, with the set-up and the instruments in place of the place.
+
+\section{Safety}\label{sec:ft-safety}
+
+\begin{warning}
+The warning of chapter~\ref{ch:txpower} applies to every test that may use the PA: an antenna or a
+dummy load on the connector, and at least 3\,m between the units. Answer the antenna question with
+yes only when the antenna is on the connector, and never leave a transmitting unit alone unless your
+licence allows an unattended station.
+\end{warning}
+
+A PA step runs only when all three parts of the interlock are met: \val{pa_allow = yes} in
+\file{field-test.conf} on this unit (the PA lock of SET), the answer \val{Yes: start} to the antenna
+question at the start, and the same two on the other unit, or the step is skipped with \val{PA not
+allowed}. The PA levels stay below the drive limit \val{pa_max_drive} of \file{field-test.conf},
+which is $-$20.5\,dB (the 2\,W level) by default and never above $-$18.5\,dB (the 3\,W level), and
+the 3\,W level runs only when both units raised the limit. The levels are calibrated at
+\key{radio.tx_level} 0.5, and the runner refuses another value.
+
+
+After a crash of the runner, systemd drives the PA enable line low and starts \prog{fartd.service}
+again, so the unit is never left with the PA enabled.

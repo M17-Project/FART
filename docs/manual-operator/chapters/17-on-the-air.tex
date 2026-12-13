@@ -1,0 +1,111 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Describes the rules on the air of a station, the busy channel state of src/daemon/busy.c as the operator sees it, the commands spectrum, scan and rec of src/daemon (ctl.c, iqrec.c).
+\chapter{On the air and the busy channel}\label{ch:on-air}
+
+A \FART{} station shares its channel with every other user of the band. This chapter lists the
+rules that apply to every session, describes how \prog{fartd} detects a foreign signal and stays
+silent under it, and shows how you look at a channel with the waterfall, a scan of another
+frequency and a recording of the received samples. How the detector decides is described in the
+reference, section~\ref{sec:fartd-busy-detector}.
+
+\section{Rules on the air}\label{sec:op-on-air}
+
+Check the amateur radio rules of your country before the first transmission. The getting started
+guide lists the rules for a newcomer, and this section gives the details that an operator needs.
+These points apply to every session with the link, the field test or test traffic:
+
+\begin{itemize}
+\item Identification. \prog{fartd} sends the callsign of \key{station.callsign} in every HELLO
+  frame, every 10\,s by default (\key{mac.hello_interval_ms}), and in its LEAVE frames when it
+  stops. For administrations that want the callsign in every frame, \key{mac.callsign_all}
+  \val{= yes} puts it into each frame, and all stations of a network then need the same setting.
+  Nothing is encrypted, so a third party reads the callsign with \prog{fart-iq-decode} and the
+  Wireshark dissector in \file{tools/wireshark/}. Before the first test, check that the other unit
+  lists your callsign in \prog{fartctl} \cmd{neighbours}.
+\item Bandwidth. The bandwidth that holds 99\,\% of the power is 21.5\,kHz for profile 1 and
+  22.3\,kHz for profiles 2 to 6, so the 25\,kHz class fits a 25\,kHz channel in the digital part of
+  the band plan, for example the default 438.100\,MHz, which lies in the digital channels of 438.025
+  to 438.175\,MHz of the IARU Region 1 band plan. The bandwidth at $-26$\,dB, which some
+  administrations use, is wider (about 27\,kHz for profile 1), and segments with a limit of 20\,kHz
+  do not take the 25\,kHz class at all. \prog{fartctl} \cmd{profiles} lists the bandwidth of each
+  profile.
+\item The 110\,kHz class. Profiles 7 to 13 occupy 110\,kHz at 100\,kBd, which many band plans and
+  some licences do not allow on 70\,cm. One such station on 438.100\,MHz fills almost the whole
+  digital segment of Region 1, and in the USA 47 CFR 97.307(f) limits data emissions on 70\,cm to
+  56\,kBd and 100\,kHz, so a US station may use only the 25\,kHz class there.
+\item Frequency. Stay out of the satellite segment (435 to 438\,MHz in Region 1) and off repeater
+  frequencies. Listen with the transmitter off before the first transmission of a session, in the
+  waterfall (TEST page of the field UI, Waterfall page of the web UI) and with \prog{fartctl}
+  \cmd{busy}, because a frequency that other signals use gives a slow link (see below).
+\item Power. Use the lowest level that does the job. The HAT of the Raspberry Pi sends below 1\,mW,
+  and the levels of the LinHT and its PA are in chapter~\ref{ch:txpower}.
+\item Content. \FART{} never encrypts. A signature does not hide anything, and the payload of the
+  test traffic is a counter pattern that anybody with the Wireshark dissector can read. What the
+  signatures protect and what they do not is in section~\ref{sec:key-limits}.
+\item Operator present. A unit that is left alone sends its HELLO frames and the answers to other
+  stations, and a hotspot also forwards the traffic of its uplink to its clients. An unattended
+  transmitting station, or one controlled over a network, needs a licence of its own in many
+  countries, so switch the test traffic off before you walk away from a unit, or set
+  \key{safety.idle_tx_timeout_s}. The transmitter is off after an installation and stays off after
+  a restart unless you change that.
+\end{itemize}
+
+Stop transmitting at once when anybody reports interference, when the unit gets hot near the PA,
+when the antenna is loose while the PA is on, when \field{safety.wd_trips} grows, when the battery
+is below 6.8\,V, or when you can neither see nor reach a transmitting unit.
+
+\section{Busy channel}\label{sec:fartd-busy}
+
+\FART{} shares the band with other stations and never transmits while it detects a foreign signal
+on its channel, and there is no time after which it would send anyway. By default the channel
+counts as busy when signals that are not \FART{} filled at least 20\,\% of the last 10\,s
+(\key{busy.share_pct}, \key{busy.window_s}), or when a steady foreign signal at least 3\,kHz wide
+lies 15\,dB above the noise (\key{busy.carrier_db}), and it counts as clear again at 10\,\%. \FART{}
+frames that the station decodes never count, even those of another network. The carrier sense of the
+MAC already defers to every block above the threshold, so the busy channel detector adds two
+things: it tells the operator how busy the channel is, and it keeps the station silent under a
+steady foreign signal, which the carrier sense alone stops seeing after a few seconds. \prog{fartctl}
+\cmd{busy} shows its state, the field UI warns with it before the link goes on, and the field test
+shows it on the run screen.
+
+The state is \val{unknown} for 3\,s after the start, after a retune, a change of the profile, of
+the attenuators or of the gains, because the levels before and after cannot be compared. Each
+change of the state goes to the log, for example
+\val{busy channel: busy (cause carrier, foreign 96 \%, ...)}.
+
+\section{Spectrum and scan}
+
+\cmd{spectrum} starts the spectrum of the received samples, which the field UI draws as its
+waterfall. Every 250\,ms it makes a row of 256 FFT bins with the highest and the mean power of each
+bin, from a periodogram every 4.096\,ms, so a burst of 4\,ms or longer always shows. The rows stop
+3\,s after the last \cmd{spectrum} command, so a client that died costs nothing. The carrier test
+uses 16 periodograms per second all the time, and \field{spectrum.fft_avg_us} shows the time of
+one.
+
+\cmd{scan HZ} tunes the receiver to another channel centre to look at it, through the same
+\val{freq} request of the RF path helper that \cmd{freq} uses, but it keeps the carrier of the
+configuration. The transmitter is inhibited during the scan (\field{status.tx_inhibit_reason} is
+\val{scan}), the PHY gets silence, so the station neither decodes nor sends there, and the spectrum
+and the recordings get the real samples. \cmd{scan} is refused while the transmitter switch is on,
+and \cmd{tx on} is refused during a scan. \cmd{scan off} tunes back, and so does a watchdog 10\,s
+after the last \cmd{scan} or \cmd{spectrum} command. The correction of the carrier leakage of each
+level (its TX DC pair, section~\ref{sec:hw-carrier}) belongs to the frequency of the synthesizer, so
+after the return each level uses its pair of the carrier again. The helper refuses a frequency
+outside its transmit range, 430 to 440\,MHz on a LinHT.
+
+\section{I/Q recordings}
+
+\cmd{rec start [LABEL]} records the received samples into \key{rec.dir} until \cmd{rec stop}. The
+files are SigMF: the samples as 16-bit integer pairs (\val{ci16_le}, full scale 32767) in
+\file{.sigmf-data} and a JSON description in \file{.sigmf-meta} with the sample rate, the frequency,
+the profile, the attenuators, the gains, the callsign and the time. A retune during the recording
+starts a new capture segment of the description, so the frequency of every sample is known. Each
+segment also names the station sample index of its first sample (\val{fart:sample_index}), the
+time base of the monitor records, and samples that the radio lost start a new segment, so a burst
+of the monitor can be found in the file. The
+directory holds at most \key{rec.budget_mb} of SigMF data: a recording stops at the budget, a new
+one is refused, and \prog{fartd} deletes nothing. \field{rec.left_s} is the recording time that
+is left. With \key{busy.snapshot} \val{= yes}, which the field test sets and the normal
+configuration does not, \prog{fartd} also writes a snapshot of the second before and the two
+seconds after the moment when the state turns busy, at most one per 10 minutes. The files can be
+replayed through \prog{fart-iq-decode} or opened in any SigMF viewer.

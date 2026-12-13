@@ -1,0 +1,450 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% FART brand guide: construction of the wordmark, clear space, sizes, colours, fonts, variants, use
+% and the mascot Mr. Nibble. Build from the repository root: `make brand` -> build/brand/fart-brand.pdf.
+% The macros \FART and \FARTlogo come from the style of the FART documents (docs/style, ham-wordmark.tex),
+% so the guide always shows the mark exactly as a document in that style sets it.
+\documentclass[11pt,a4paper,oneside]{article}
+\usepackage[a4paper,left=20mm,right=20mm,top=20mm,bottom=20mm]{geometry}
+\usepackage[serif]{ham-base}
+\usepackage{caption}
+\hypersetup{pdftitle={FART brand guide},pdfsubject={Wordmark and logo of FART, Fast Amateur Radio Transport}}
+\captionsetup{labelformat=empty}
+
+\makeatletter
+% the T of the logo (Source Sans 3 Black) with its waves, at size #1, for the construction drawing
+\newsavebox\bgT
+\newcommand\bgsetT[1]{\sbox\bgT{\fontsize{#1}{#1}\fm@wm@font@k\color{fmink}\fm@wm@wavestrue\fm@wm@T{k}}}
+% the inline mark with waves, only to show what not to do
+\newcommand\bgwavesinline{{\fm@wm@wavestrue\fm@wm{sb}{}}}
+\makeatother
+% small sans label for drawings
+\tikzset{dim/.style={fmtrace,line width=0.45pt,{Stealth[length=1.6mm]}-{Stealth[length=1.6mm]}},
+  guide/.style={fmtrace!70,line width=0.35pt,dash pattern=on 2pt off 1.5pt},
+  lbl/.style={font=\sffamily\scriptsize,text=fmtrace,inner sep=1.5pt}}
+% a cell of the do / do-not grid: #1 ok or no, #2 drawing, #3 caption
+\newcommand\usecell[3]{\begin{minipage}[t]{0.31\linewidth}\centering
+  \fcolorbox{fmrule}{white}{\makebox[\dimexpr\linewidth-2\fboxsep-2\fboxrule][c]{\rule{0pt}{26mm}\raisebox{9mm}{#2}}}\\[1.5mm]
+  {\sffamily\small\raggedright\ifx#1y{\color{fmtrace}\bfseries Yes.}\else{\color{fmalert}\bfseries No.}\fi\ #3\par}
+  \end{minipage}}
+% Mr. Nibble: \nibpose{name}{label} one figure of nibble.json at its natural size with a label,
+% \nibrow{figures} a row of them spread over the line, bottom aligned. build.sh draws the figures with
+% docs/style/packet/packet.py and passes their folder as \figdir.
+\providecommand\figdir{}
+\newcommand\nibpose[2]{\begin{tabular}[b]{@{}c@{}}\includegraphics{\figdir nibble-#1.pdf}\\[0.6mm]
+  {\scriptsize\ttfamily\color{fmmuted}#2}\end{tabular}}
+\newcommand\nibrow[1]{\par\noindent\makebox[\linewidth][s]{#1}\par\vspace{2mm}}
+\makeatletter\input{packet/sticker.tex}\input{sticker-badge.tex}\input{sticker-square.tex}\makeatother
+\newcommand\swatch[6]{% colour, name, hex, rgb, cmyk, use
+  \tikz[baseline=1.6mm]\fill[#1,draw=fmrule,line width=0.4pt] (0,0) rectangle (14mm,6.5mm); &
+  \texttt{#2} & \texttt{\##3} & #4 & #5 & #6\\}
+
+\begin{document}
+\pagestyle{empty}\parindent=0pt\parskip=1.2ex plus 0.5ex\color{fmink}
+
+% ======================================================================= cover
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[fmink] (current page.south west) rectangle ([yshift=118mm]current page.south east);
+  \fill[fmdial] ([yshift=118mm]current page.south west) rectangle ([yshift=119.2mm]current page.south east);
+\end{tikzpicture}
+{\fmsanslight\fontsize{11}{13}\selectfont\color{fmdialdark}\MakeUppercase{Brand guide · wordmark and logo · 17 November 2026}\par}
+\vspace{34mm}
+{\fontsize{100}{100}\selectfont\FARTlogo\par}
+\vspace{12mm}
+{\sffamily\fontsize{22}{26}\selectfont Fast Amateur Radio Transport\par}
+\vspace{3mm}
+{\sffamily\fontsize{13}{17}\selectfont\color{fmink2}A packet radio LAN for radio amateurs\par}
+\vspace{10mm}
+\begin{minipage}{0.72\linewidth}\sffamily\small\color{fmink2}
+FART is a packet radio LAN for radio amateurs. The letters of the wordmark are a plain, heavy sans
+serif, and the T is the font's own T turned into a ham radio aerial, which is a centre-fed dipole
+with a feed gap in the middle, an insulator at each end and the feed line hanging below. In the logo
+the dipole radiates two amber waves. This guide gives the artwork and the rules for using it, so that
+the mark looks the same in a document, on a web page, on a PCB or on a T-shirt.
+\end{minipage}
+\begin{tikzpicture}[remember picture,overlay]
+  \node[anchor=base west,inner sep=0pt] at ([xshift=20mm,yshift=62mm]current page.south west)
+    {\fontsize{72}{72}\selectfont\FARTlogo[inverse]};
+  \node[anchor=south east,inner sep=0pt] at ([xshift=-20mm,yshift=62mm]current page.south east)
+    {\fontsize{30}{30}\selectfont\FARTlogo[stacked,inverse]};
+  \node[anchor=base west,inner sep=0pt,font=\sffamily\scriptsize,text=fmstrip] at ([xshift=20mm,yshift=16mm]current page.south west)
+    {M17 Foundation · FART is a working name and may change before the first release.};
+\end{tikzpicture}
+\newpage
+
+% ======================================================================= construction
+\section{The mark}
+
+FART is set in \textbf{Source Sans 3}: Black in the logo, Semibold (Bold in bold text) in running
+text. F, A and R are the font's letters with the font's own kerning. The T is the font's T as well,
+cut into a dipole, and it keeps the stroke widths of the weight in use and the font's kerning of the
+pair R--T. Nothing is redrawn by hand, so the mark always matches the type around it.
+
+\begin{center}
+\bgsetT{250}%
+\begin{tikzpicture}[x=0.25pt,y=0.25pt]
+  % the uncut glyph, as a ghost
+  \draw[fmrule,line width=0.6pt,dash pattern=on 3pt off 2pt] (196,0) -- (368,0) -- (368,506) -- (540,506)
+    -- (540,650) -- (24,650) -- (24,506) -- (196,506) -- cycle;
+  \node[inner sep=0pt,outer sep=0pt,anchor=base west] at (0,0) {\usebox\bgT};
+  % baseline and cap height
+  \draw[guide] (-200,0) -- (1000,0) node[lbl,anchor=south west,pos=0] {baseline};
+  \draw[guide] (-200,650) -- (1000,650) node[lbl,anchor=south west,pos=0] {cap height $H$};
+  \draw[guide] (-120,506) -- (24,506);
+  % b, s
+  \draw[dim] (-80,506) -- (-80,650) node[lbl,midway,left] {$b$};
+  \draw[dim] (196,-45) -- (368,-45) node[lbl,midway,below] {$s$};
+  \draw[guide] (196,0) -- (196,-60) (368,0) -- (368,-60);
+  % feed gap and stem stop
+  \draw[guide] (260.4,650) -- (260.4,760) (303.6,650) -- (303.6,760);
+  \draw[fmtrace,line width=0.45pt,-{Stealth[length=1.6mm]}] (190,740) -- (260.4,740);
+  \draw[fmtrace,line width=0.45pt,-{Stealth[length=1.6mm]}] (374,740) -- (303.6,740);
+  \node[lbl,anchor=south] at (282,752) {feed gap $g$};
+  \draw[guide] (368,469.3) -- (450,469.3);
+  \draw[fmtrace,line width=0.45pt,-{Stealth[length=1.6mm]}] (430,400) -- (430,469.3);
+  \draw[fmtrace,line width=0.45pt] (430,469.3) -- (430,506);
+  \node[lbl,anchor=north west] at (432,440) {stem stop $h$};
+  % insulators
+  \draw[guide] (96,578) circle[radius=90] (468,578) circle[radius=90];
+  \draw[fmtrace,line width=0.4pt] (86,578) -- (106,578) (96,568) -- (96,588) (458,578) -- (478,578) (468,568) -- (468,588);
+  \draw[guide] (24,650) -- (24,820) (96,650) -- (96,820);
+  \draw[dim] (24,805) -- (96,805) node[lbl,midway,above] {$b/2$};
+  \node[lbl,anchor=north,align=center] at (96,470) {insulator\\$D$};
+  % waves
+  \draw[guide] (468,578) -- +(38:470) (468,578) -- +(-38:470);
+  \draw[guide] (468,578) -- +(0:470);
+  \draw[fmtrace,line width=0.4pt] (468,578) +(0:150) arc[start angle=0,end angle=38,radius=150];
+  \node[lbl,fill=white] at ($(468,578)+(19:120)$) {38°};
+  \draw[dim] (468,578) ++(-38:219.6) ++(-38:-50.4) -- ++(-38:100.8);
+  \node[lbl,anchor=north west] at ($(468,578)+(-38:270)$) {$0.7\,b$};
+  \node[lbl,anchor=west] at ($(468,578)+(-30:400)+(55,0)$) {$r_2$};
+  \node[lbl,anchor=west] at ($(468,578)+(-30:219.6)+(52,-18)$) {$r_1$};
+\end{tikzpicture}
+\end{center}
+
+\begin{tabular}{@{}P{0.22\linewidth}P{0.74\linewidth}@{}}
+\toprule
+\hd{Element} & \hd{Rule ($b$ = crossbar thickness of the weight in use, $H$ = cap height)}\\
+\midrule
+Feed gap $g$ & a vertical slot through the crossbar, centred on the stem:
+  $g = \max(0.30\,b,\ 0.45\,\mathrm{pt})$\\
+Stem stop $h$ & the stem ends $h = 0.85\,g$ below the arms; a long horizontal slot reads stronger than a
+  short vertical one of the same width\\
+Insulators $D$ & round dots, $D = \max(1.25\,b,\ b + 0.30\,\mathrm{pt})$, centred $b/2$ inside each arm end;
+  the arm ends at the centre of the dot. A dot overshoots the cap height and the arm end by the same
+  $(D-b)/2$, like a round letter\\
+Waves (logo only) & two arcs centred on the right insulator, stroke $0.7\,b$, clear space $0.55\,b$
+  between dot and first arc and between the arcs ($r_1 = D/2 + 0.9\,b$, $r_2 = r_1 + 1.25\,b$ to the
+  stroke centre), $\pm 38°$, flat (butt) ends like the font's terminals; amber \texttt{\#E8A317}\\
+Spacing & F--A, A--R: the font's kerning; R--T: the font's pair kerning, measured. The mark is exactly
+  as wide as the word FART set in the same font\\
+\bottomrule
+\end{tabular}
+
+\subsection*{Optical sizes}
+The $\max(\dots)$ terms are the optical-size rule. At display sizes the dipole cut follows the
+proportions of the letter. At text sizes the minimum dimensions apply, so the gap and the insulators
+grow relative to the letter and stay visible in print down to 8\,pt. Below 6.5\,pt the mark keeps the
+gap and omits the insulators, which would otherwise merge with the letter.
+
+\begin{center}
+\begin{tabular}{@{}ccc@{}}
+\scalebox{0.62}{\fontsize{72}{72}\selectfont\FART} &
+\scalebox{5.58}{\fontsize{8}{8}\selectfont\FART} &
+\scalebox{7.44}{\fontsize{6}{6}\selectfont\FART}\\[1mm]
+{\sffamily\scriptsize 72\,pt (shown at 62\,\%)} & {\sffamily\scriptsize 8\,pt, enlarged to the same size} & {\sffamily\scriptsize 6\,pt, enlarged, no insulators}
+\end{tabular}
+\end{center}
+\newpage
+
+% ======================================================================= clear space, sizes
+\section{Clear space and minimum size}
+
+Keep a clear space of \textbf{half the cap height} ($H/2$) around the logo, measured from the letters
+and from the outer wave. Nothing else (text, rules, the edge of the page or of a panel) goes into it.
+The subtitle of the stacked logo is part of the logo.
+
+\begin{center}
+\begin{tikzpicture}
+  % 54 pt logo: H = 35.1 pt, box width measured, waves top 0.864 em
+  \node[inner sep=0pt,outer sep=0pt,anchor=base west] (L) at (0,0) {\fontsize{54}{54}\selectfont\FARTlogo};
+  \path (L.base east) coordinate (E);
+  \fill[fmdiallight,opacity=0.55,even odd rule]
+    ($(0,0)+(-17.55pt,-17.55pt)$) rectangle ($(E)+(17.55pt,46.66pt+17.55pt)$)
+    (0,0) rectangle ($(E)+(0,46.66pt)$);
+  \draw[fmdial,line width=0.5pt,dash pattern=on 3pt off 2pt]
+    ($(0,0)+(-17.55pt,-17.55pt)$) rectangle ($(E)+(17.55pt,46.66pt+17.55pt)$);
+  \draw[guide] (0,0) rectangle ($(E)+(0,46.66pt)$);
+  \draw[dim] (-17.55pt,-8pt) -- (0,-8pt);
+  \node[lbl,anchor=east] at (-17.55pt,-8pt) {$H/2$};
+  \draw[dim] ($(E)+(0,-8pt)$) -- ($(E)+(17.55pt,-8pt)$);
+  \node[lbl,anchor=west] at ($(E)+(17.55pt,-8pt)$) {$H/2$};
+  \draw[dim] (60pt,-17.55pt) -- (60pt,0) node[lbl,midway,right] {$H/2$};
+  \draw[dim] (-30pt,0) -- (-30pt,35.1pt) node[lbl,midway,left] {$H$};
+\end{tikzpicture}
+\hspace{14mm}
+\begin{tikzpicture}
+  \node[inner sep=0pt,outer sep=0pt,anchor=south west] (L) at (0,0) {\fontsize{36}{36}\selectfont\FARTlogo[stacked]};
+  \draw[fmdial,line width=0.5pt,dash pattern=on 3pt off 2pt]
+    ($(L.south west)+(-11.7pt,-14pt)$) rectangle ($(L.north east)+(11.7pt,7.7pt+11.7pt)$);
+\end{tikzpicture}
+\end{center}
+
+\begin{tabular}{@{}P{0.25\linewidth}P{0.36\linewidth}P{0.33\linewidth}@{}}
+\toprule
+\hd{Variant} & \hd{Print} & \hd{Screen}\\
+\midrule
+Logo & at least 20\,mm wide (cap height 4\,mm) & at least 100\,px wide\\
+Logo, stacked & at least 32\,mm wide; below that the subtitle gets smaller than 6\,pt & at least 180\,px wide\\
+Inline mark \verb|\FART| & any text size from 6\,pt; insulators from 6.5\,pt & from 12\,px text size;
+  below that write plain \enquote{FART}\\
+Plain text & below the sizes above, in plain text (e-mail, chat, file names, code) & \\
+\bottomrule
+\end{tabular}
+
+The logo is never set below its minimum size to fit a line of text: in running text use the inline
+mark, which is designed for that.
+
+% ======================================================================= colours
+\section{Colours}
+
+\begin{tabular}{@{}c l l l l p{0.27\linewidth}@{}}
+\toprule
+ & \hd{Name} & \hd{Hex} & \hd{RGB} & \hd{CMYK (approx.)} & \hd{Use}\\
+\midrule
+\swatch{fmink}{fmink}{14213D}{20, 33, 61}{67, 46, 0, 76}{letters; the dark background of the inverse logo}
+\swatch{fmdial}{fmdial}{E8A317}{232, 163, 23}{0, 30, 90, 9}{the waves, on light and dark backgrounds; never text}
+\swatch{fmtrace}{fmtrace}{00796B}{0, 121, 107}{100, 0, 12, 53}{subtitle on light backgrounds}
+\swatch{fmtracelight}{fmtracelight}{D7EEEA}{215, 238, 234}{10, 0, 2, 7}{subtitle on dark backgrounds}
+\swatch{white}{white}{FFFFFF}{255, 255, 255}{0, 0, 0, 0}{letters of the inverse logo}
+\bottomrule
+\end{tabular}
+
+The CMYK values are a plain conversion of the RGB values, good enough for an office printer or a
+sticker. For offset print ask the printer for a proof on the actual paper. Use dark amber
+(\texttt{fmdialdark}, \texttt{\#A15C00}) for amber text on white, because the wave colour has too
+little contrast for text.
+
+On navy or any other dark background, use the inverse logo, with white letters, amber waves and a
+light teal subtitle. For single-colour print, PCB silkscreen, laser engraving or rubber stamps, use
+the one-colour logo (\verb|\FARTlogo[mono]|), which has the letters, the waves and the subtitle in one
+colour.
+\newpage
+
+% ======================================================================= fonts
+\section{Fonts}
+
+\begin{tabular}{@{}P{0.2\linewidth}P{0.33\linewidth}P{0.41\linewidth}@{}}
+\toprule
+\hd{Font} & \hd{Use} & \hd{Licence and source}\\
+\midrule
+Source Sans 3 & logo (Black), inline mark (Semibold, Bold), headings, tables & SIL Open Font License 1.1,
+  Adobe;\newline\url{https://github.com/adobe-fonts/source-sans}\\
+Libertinus Serif & body text of documents in the FART style & SIL Open Font License 1.1;
+  \newline\url{https://github.com/alerque/libertinus}\\
+Source Code Pro & code, file names, commands & SIL Open Font License 1.1, Adobe;
+  \newline\url{https://github.com/adobe-fonts/source-code-pro}\\
+\bottomrule
+\end{tabular}
+
+All three fonts are free to use, embed and print. The logo files contain the letters as outlines, not
+as a font, so they work without any font installed. \enquote{Source} is a Reserved Font Name of Adobe:
+the cut T is artwork made with the font, not a modified font, and no modified font is distributed. The
+fonts are stored unchanged in \texttt{docs/style/fonts}, each with its licence text.
+
+The subtitle \enquote{Fast Amateur Radio Transport} is Source Sans 3 Semibold, sized so that it spans
+exactly the letters F to T.
+
+% ======================================================================= variants
+\section{Variants}
+
+\begin{tabular}{@{}m{0.47\linewidth}m{0.49\linewidth}@{}}
+{\fontsize{40}{40}\selectfont\FARTlogo} &
+{\sffamily\small\textbf{Logo.} \verb|\FARTlogo|, \texttt{fart-logo.svg}. The default: title pages, web pages,
+the README, slides.}\\[9mm]
+{\fontsize{30}{30}\selectfont\FARTlogo[stacked]} &
+{\sffamily\small\textbf{Stacked.} \verb|\FARTlogo[stacked]|, \texttt{fart-logo-stacked.svg}. When the
+name needs to be spelled out: posters, stickers, first appearance.}\\[9mm]
+\colorbox{fmink}{\makebox[0.45\linewidth][l]{\rule[-4mm]{0pt}{17mm}\hspace{3mm}\fontsize{40}{40}\selectfont\FARTlogo[inverse]}} &
+{\sffamily\small\textbf{Inverse.} \verb|\FARTlogo[inverse]|, \texttt{fart-logo-dark.svg}. On navy and
+other dark backgrounds; GitHub dark mode.}\\[14mm]
+{\fontsize{40}{40}\selectfont\FARTlogo[mono]} &
+{\sffamily\small\textbf{One colour.} \verb|\FARTlogo[mono]|. Single-colour print, silkscreen,
+engraving; any one colour with enough contrast.}\\[9mm]
+{\sffamily\large the \FART protocol} &
+{\sffamily\small\textbf{Inline.} \verb|\FART|. The name in running text, headings, captions and tables:
+Semibold, Bold in bold text, always upright, no waves.}\\
+\end{tabular}
+
+\subsection*{The name in text}
+Use \verb|\FART| in the prose, headings and captions of a \LaTeX{} document. The mark follows the size
+of the text, stays upright and appears as plain \enquote{FART} in PDF bookmarks. Code, file and program names
+(\texttt{fartd}, \texttt{fart.ini}), identifiers (\texttt{FART\_MAC\_F\_CALLSIGN\_ALL}), commands,
+quoted strings and sentences about the name itself stay plain text. Outside \LaTeX{} (Markdown, e-mail,
+chat) the name is plain \enquote{FART} in capitals.
+\newpage
+
+% ======================================================================= use
+\section{Correct and incorrect use}
+
+\begin{center}
+\usecell{y}{\fontsize{26}{26}\selectfont\FARTlogo}{Navy letters and amber waves on white or a light tint.}\hfill
+\usecell{y}{\colorbox{fmink}{\rule[-3mm]{0pt}{14mm}\hspace{2mm}\fontsize{26}{26}\selectfont\FARTlogo[inverse]\hspace{2mm}}}{Inverse on a dark background.}\hfill
+\usecell{y}{\colorbox[HTML]{1E5B32}{\rule[-3mm]{0pt}{14mm}\hspace{2mm}\color{white}\fontsize{26}{26}\selectfont\FARTlogo[mono]\hspace{2mm}}}{One colour, here as white silkscreen on a green PCB.}
+\\[5mm]
+\usecell{n}{\scalebox{1.45}[1]{\fontsize{24}{24}\selectfont\FARTlogo}}{Do not stretch or squeeze. Scale both directions together to keep the proportions.}\hfill
+\usecell{n}{{\colorlet{fmdial}{fmplotmagenta}\fontsize{26}{26}\selectfont\FARTlogo}}{Do not recolour the waves. Keep them amber, or in the one colour of a mono logo.}\hfill
+\usecell{n}{\sbox0{\fontsize{26}{26}\selectfont\FARTlogo}\tikz[xslant=0.25]\node[transform shape,inner sep=0pt]{\usebox0};}{Do not italicise or slant, also not in italic text.}
+\\[5mm]
+\usecell{n}{\sbox0{\fontsize{26}{26}\selectfont\color{black!45}\FARTlogo[mono]}\sbox2{\fontsize{26}{26}\selectfont\FARTlogo}%
+  \tikz{\node[inner sep=0pt,opacity=0.6] at (1.6pt,-1.6pt) {\usebox0}; \node[inner sep=0pt] at (0,0) {\usebox2};}}{No shadows, outlines, gradients, glows or 3D.}\hfill
+\usecell{n}{\sffamily\small the \bgwavesinline{} protocol}{The inline mark has no waves, because they belong to the logo.}\hfill
+\usecell{n}{\colorbox{fmdial}{\rule[-3mm]{0pt}{14mm}\hspace{2mm}\fontsize{26}{26}\selectfont\FARTlogo\hspace{2mm}}}{No backgrounds that hide the waves or the letters.}
+\end{center}
+
+Also: do not rebuild the mark in another font, do not move or resize the waves or the insulators, do not
+fill the feed gap, and do not set \enquote{FART} next to the logo as a second name.
+
+\newpage
+% ======================================================================= Mr. Nibble
+\section{Mr. Nibble}
+
+Mr. Nibble is the FART mascot. He is drawn as a small data packet with a header band, a face and a
+backpack, and his name comes from his size (a nibble is half a byte). You may use him in educational material, in manuals, on stickers and anywhere else FART appears,
+under the same licence as the logo. Every figure is drawn by \texttt{style/packet/packet.py} in vector
+paths only and in the colours of this guide, so a new pose looks the same at any size. At scale~1 he is
+about 18\,mm tall, which suits an A3 poster, and every figure on these pages is printed at the size it
+was drawn.
+
+\subsection*{Poses}
+\nibrow{\nibpose{stand}{stand}\hfill\nibpose{walk1}{walk1}\hfill\nibpose{walk2}{walk2}\hfill
+  \nibpose{walk3}{walk3}\hfill\nibpose{wave}{wave}\hfill\nibpose{point}{point}\hfill\nibpose{point-up}{point-up}}
+\nibrow{\nibpose{look-up}{look-up}\hfill\nibpose{tired}{tired}\hfill\nibpose{agitated}{agitated}\hfill
+  \nibpose{crouch}{crouch}\hfill\nibpose{sit}{sit}\hfill\nibpose{sit-tired}{sit-tired}\hfill\nibpose{peek}{peek}}
+
+The three walking poses are the phases of one step, and every pose can face left as the mirror image.
+For \texttt{sit} and \texttt{peek} the figure can draw the edge it sits on or peeks over, and
+\texttt{packet.py} prints how far that edge is above the bottom of the figure, so you can put him on a
+rule or on the frame of a graph. In \texttt{crouch} he holds the magnifier to his eye and looks through it.
+
+\subsection*{Expressions, props and colours}
+\nibrow{\nibpose{nervous}{nervous}\hfill\nibpose{side-eye}{side-eye}\hfill\nibpose{plaster}{plaster}\hfill
+  \nibpose{flag}{flag}\hfill\nibpose{magnifier}{magnifier}\hfill\nibpose{walk1-left}{walk1, left}}
+\nibrow{\nibpose{fmtrace}{fmtrace}\hfill\nibpose{fmnavylight}{fmnavylight}\hfill\nibpose{fmalert}{fmalert}\hfill
+  \nibpose{fmplotcyan}{fmplotcyan}\hfill\nibpose{small}{scale 0.7}\hfill\nibpose{large}{scale 1.3}}
+
+An expression changes only the face, so any pose can have one, and the plaster over his CRC goes with
+any of them. The flag is held up on a pole in front of the body, the way a tour guide holds it, and its
+pennant has the colour of the header band and points away from him. The header band may take any colour
+of the palette, while the body stays white and the outlines stay in ink.
+
+\subsection*{Speech bubbles}
+\nibrow{\hfill\nibpose{bubble-hello}{wave}\hfill\nibpose{bubble-retry}{sit-tired, left}\hfill
+  \nibpose{bubble-look}{look-up}\hfill}
+
+The bubbles are set in the Terminus 12x6 bitmap font of the LinHT display, with one pixel 0.2\,mm wide, so
+a line is 2.4\,mm high. Keep the speech bubbles short and leave any technical information in the
+surrounding text. A bubble holds a dry remark about what he sees and never anything the reader needs,
+because the text around him must lose nothing without it.
+
+\subsection*{Use}
+These rules keep him recognisable:
+\begin{itemize}
+\item Scale him as a whole and never stretch or squeeze him.
+\item Draw him with \texttt{packet.py} in the colours of the palette, with a white body and ink outlines.
+\item On a dark background give him a white halo (\texttt{--halo 0.6}), so that his outline stays visible.
+\item Put him on rules, edges and margins, and in the gaps at the ends of columns, never over text or data.
+\item Let him stand on the logo only on the die-cut sticker, because everywhere else the logo keeps its clear space.
+\end{itemize}
+
+\vspace{2mm}
+\noindent\parbox{\linewidth}{\makebox[\linewidth][r]{\includegraphics{\figdir nibble-tour-7.pdf}\hspace{9mm}%
+  \includegraphics{\figdir nibble-tour-6.pdf}\hspace{2.5mm}\includegraphics{\figdir nibble-tour-5.pdf}\hspace{2.5mm}%
+  \includegraphics{\figdir nibble-tour-4.pdf}\hspace{3.5mm}\includegraphics{\figdir nibble-tour-3.pdf}\hspace{2.5mm}%
+  \includegraphics{\figdir nibble-tour-2.pdf}\hspace{2.5mm}\includegraphics{\figdir nibble-tour-1.pdf}\hspace{4.5mm}%
+  \includegraphics{\figdir nibble-tour-0.pdf}}\\[-0.3mm]
+{\color{fmrule}\rule{\linewidth}{0.4pt}}\\[1mm]
+{\sffamily\small\color{fmink2}A tour group on its way to the next station. There is always one who is late.}}
+
+\newpage
+% ======================================================================= stickers
+\section{Stickers}
+
+The die-cut sticker puts Mr. Nibble on the R of the logo. Its cut line is a rounded outline with a raised tab
+around him and keeps at least 3\,mm from the letters, the waves and the figure. The print files include
+2\,mm of bleed and carry the cut line for die cutting in the spot colour CutContour, which is the name
+most sticker printers expect. Both variants below are at their real size, about 69 by
+48\,mm, and the files are listed in section~\ref{sec:files}.
+
+\begin{center}
+\nibblesticker{\figdir nibble-sticker.pdf}\hspace{8mm}%
+\nibblesticker[dark,nibble drop=0.85mm]{\figdir nibble-sticker-dark.pdf}
+\end{center}
+
+The rectangular sticker sets the stacked logo beside Mr. Nibble, whose height matches the logo with
+its subtitle and who looks at it. It is a white rounded rectangle with a thin teal line 1.6\,mm inside the
+cut line, and its print file has the same bleed and cut line as the sticker above. The dark variant is
+navy with the inverse logo, a light teal line and a white halo around Mr. Nibble. Both are shown below
+at their real size, about 101 by 40\,mm.
+
+\begin{center}
+\nibblebadge{\figdir nibble-badge.pdf}\\[4mm]
+\nibblebadge[dark]{\figdir nibble-badge-dark.pdf}
+\end{center}
+
+\newpage
+\subsection*{Square stickers of Mr. Nibble}
+The four square stickers show Mr. Nibble alone, each in one pose, with his name below him in the
+Black weight of Source Sans 3, the font of the logo. They are 50 by 50\,mm with rounded corners and
+the same thin teal line inside the cut line as the rectangular sticker, and their print files have the
+same bleed and cut line. He waves (\texttt{wave}), runs with a dust cloud at his feet
+(\texttt{dash-dust}), stops out of breath with his hands on his knees (\texttt{puffed}) and arrives
+as a corrupted packet with a cracked header and flipped bits (\texttt{crc-error}). All four are shown
+at their real size.
+
+\begin{center}
+\nibblesquare{\figdir nibble-square-wave.pdf}\hspace{8mm}%
+\nibblesquare{\figdir nibble-square-dash-dust.pdf}\\[8mm]
+\nibblesquare{\figdir nibble-square-puffed.pdf}\hspace{8mm}%
+\nibblesquare{\figdir nibble-square-crc-error.pdf}
+\end{center}
+\newpage
+
+% ======================================================================= files
+\section{Files}\label{sec:files}
+
+\begin{tabular}{@{}P{0.5\linewidth}P{0.46\linewidth}@{}}
+\toprule
+\hd{File (in \texttt{docs/})} & \hd{Content}\\
+\midrule
+\texttt{images/fart-logo.svg}, \texttt{.png} & logo for light backgrounds (PNG: 720\,px wide, 2$\times$ for 360\,px)\\
+\texttt{images/fart-logo-dark.svg}, \texttt{.png} & logo for dark backgrounds\\
+\texttt{images/fart-logo-stacked.svg}, \texttt{.png} & stacked logo for light backgrounds\\
+\texttt{images/fart-logo-stacked-dark.svg}, \texttt{.png} & stacked logo for dark backgrounds\\
+\texttt{images/fart-sticker.svg}, \texttt{.png} & the light sticker, as it looks after cutting\\
+\texttt{style/ham-wordmark.tex} & the macros \verb|\FART| and \verb|\FARTlogo| (the source of the logo files)\\
+\texttt{style/packet/packet.py} & the generator of Mr. Nibble (\texttt{packet.py --help} lists its options)\\
+\texttt{style/packet/sticker.tex} & the macro \verb|\nibblesticker|, the sticker with its cut line\\
+\texttt{brand/sticker-badge.tex} & the macro \verb|\nibblebadge|, the rectangular sticker with its cut line\\
+\texttt{brand/sticker-square.tex} & the macro \verb|\nibblesquare|, the square sticker of Mr. Nibble with its cut line\\
+\texttt{brand/fart-brand.tex} & this guide\\
+\texttt{brand/nibble.json} & the figures of Mr. Nibble in this guide and on the sticker\\
+\texttt{brand/fart-logo-export.tex} & one cropped page per logo file\\
+\texttt{brand/fart-sticker-export.tex} & one cropped page per sticker file\\
+\bottomrule
+\end{tabular}
+
+\verb|make brand| builds this guide and the logo files into \texttt{build/brand/}, and
+\verb|make brand-images| also copies the logo files and the light sticker to \texttt{docs/images/}. The SVG and PNG files have
+transparent backgrounds and contain outlines only.
+
+The same command writes the sticker files to \texttt{build/brand/}: \texttt{fart-sticker.pdf},
+\texttt{.svg} and \texttt{.png} for the light sticker and \texttt{fart-sticker-dark.*} for the dark one,
+as they look after cutting, and \texttt{fart-sticker-print.pdf} and \texttt{fart-sticker-dark-print.pdf}
+for the print shop, with the bleed and the cut line, and \texttt{fart-sticker-badge[-dark].*} and
+\texttt{fart-sticker-badge[-dark]-print.pdf} for the rectangular sticker, and
+\texttt{fart-sticker-nibble-<pose>.*} and \texttt{fart-sticker-nibble-<pose>-print.pdf} for the square
+stickers, where the pose is \texttt{wave}, \texttt{run}, \texttt{puffed} or \texttt{crc}. \verb|make sticker| builds only the
+sticker files. Only the light sticker is committed to
+\texttt{docs/images/}, because the README shows it.
+
+\end{document}

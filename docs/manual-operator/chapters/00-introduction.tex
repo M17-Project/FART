@@ -1,0 +1,89 @@
+% SPDX-License-Identifier: CC-BY-4.0
+% Introduction: README.md, platform/README.md, src/daemon (fartd), tools/fartctl.
+\chapter{Introduction}\label{ch:intro}
+
+\FART{} (Fast Amateur Radio Transport) is an open packet radio network for radio amateurs, in which
+several stations share one radio channel in the way the stations of a Wi-Fi network do. The channel
+is half-duplex, which means that a station either receives or transmits at any one time. On
+Linux the network appears as an ordinary interface named \file{radio0} with IPv4 and IPv6, so
+programs such as \prog{ping}, \prog{ssh} and \prog{iperf3} work over the radio without any change.
+This manual is for the operator of a station: it describes how to install \FART{}, how to bring a
+link up and keep it running, and what every program prints and every setting does. The getting
+started guide explains in a few pages how \FART{} works on the air. A specification of the protocol
+(the physical layer, PHY, and the medium access control, MAC) is planned as a separate document,
+and until then the headers in \file{include/fart/} of the source tree describe it.
+
+Part I of the manual describes the operation of a station, from the installation to the
+troubleshooting. Part II is the reference of \prog{fartctl}, \prog{fartd}, \file{fartd.ini}, the
+other programs and the files on a LinHT, and the appendices describe the hardware and the link
+budget.
+
+% the three authors greet the reader, each in his own language
+\begin{center}
+\includegraphics{\figdir greet-ok5vas.pdf}\hspace{8mm}%
+\includegraphics{\figdir greet-oe3anc.pdf}\hspace{8mm}%
+\includegraphics{\figdir greet-sp5wwp.pdf}
+\end{center}
+
+\section{What you need}
+
+You need an amateur radio licence, because a \FART{} station transmits on amateur bands and sends
+its callsign in its identification frames. The rules on the air are in
+section~\ref{sec:op-on-air}.
+
+The hardware is a computer that runs Linux and a transceiver that gives and takes in-phase and
+quadrature (I/Q) samples of the radio signal. Two boards are supported. A Raspberry Pi 3, 4 or
+Zero~2~W with the SX1255 HAT of the M17 Project (revision A or B, B is recommended for a new build)
+is a fixed station with a web UI and the quickest way to a working station (chapter~\ref{ch:rpi}).
+The LinHT handheld of the M17 Project (\url{https://linux-radio.eu/}) runs \FART{} on its
+revision C from the installer and on revision B from a build of the source tree, while revision D
+has not been tested yet (chapters~\ref{ch:linht-install} and~\ref{ch:linht-first-start},
+appendix~\ref{ch:linht-hardware}). The LinHT cannot be bought as a finished radio today. Without any
+radio you can run several stations on one PC over a simulated channel, which is how the software is
+tested.
+
+\section{The parts of a station}
+
+A station consists of a few programs, and it helps to know which one does what before you read
+the rest:
+
+\begin{description}[style=nextline,leftmargin=6mm]
+\item[\prog{fartd}] The station daemon runs the radio backend, the PHY (modulation and coding), the
+  MAC (who may transmit when, acknowledgements and retransmissions) and the Linux network interface
+  in one process, and it reads its settings from \file{fartd.ini} (chapters~\ref{ch:fartd}
+  and~\ref{ch:fartd-ini}).
+\item[The RF path helper] \prog{fartd} starts a small program for the board that controls its
+  synthesizer, transmit and receive switch, gains and power amplifier, because these differ from
+  board to board. On the LinHT it is \prog{fart-linht-ctl}.
+\item[\prog{fartctl}] The operator's command line tool asks the running \prog{fartd} for its state
+  and changes settings at run time (chapters~\ref{ch:fartctl} and~\ref{ch:fields}).
+\item[The field UI] On the LinHT, \prog{fart-field-ui} shows the station status on the display and
+  reads the keypad, so you can operate the handheld without a computer
+  (chapter~\ref{ch:linht-field-ui}).
+\end{description}
+
+Every station has a node address, a number from 1 to \val{0xFFFE} that the MAC uses on the air.
+\prog{fartd} derives it and the IPv4 address of \file{radio0} from the callsign, so two operators
+who know each other's callsign need not agree on any number (section~\ref{sec:link-addresses}).
+
+\section{How this manual stays current}
+
+The reference chapters are made from the same tables that the programs compile. The command list of
+\prog{fartctl}, the description of every field it prints and the list of the keys of
+\file{fartd.ini} are therefore the ones of the version named in the footer of every page, and the build of the
+software fails when a command, a field or a key has no description. The same text is available on
+the station itself:
+
+\begin{code}
+fartctl help              # the commands
+fartctl help status       # one command and every field of its response
+fartd --help-config       # every key of fartd.ini
+man fartctl               # also man fartd and man fartd.ini
+\end{code}
+
+\section{Conventions}
+
+Commands that you type are shown in a block as above. A name such as \cmd{status} is a command of
+\prog{fartctl}, \key{station.callsign} is the key \val{callsign} in the section \val{[station]} of
+\file{fartd.ini}, and \field{status.tx_enable} is the field \val{tx_enable} in the section
+\val{status} of a response. Addresses that start with \val{0x} are hexadecimal.

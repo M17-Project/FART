@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-pa-safe in the manual and its man page (gen-reference.py). */
+TOOL("fart-pa-safe", 8, "switch the PA of the LinHT off")
+SYNOPSIS("fart-pa-safe [--hold]")
+P("@prog{fart-pa-safe} drives the PA enable line of the LinHT low as an output and exits. On "
+    "the i.MX93 a released line keeps its direction and its value, so the PA stays off until the "
+    "next owner takes the line. With @opt{--hold} it keeps the line until 'SIGTERM', 'SIGINT' or "
+    "'SIGHUP', as a guard while no other program owns it. @prog{fart-pa-test} calls it between "
+    "its runs, and the units of the PA test and the field test call it after a stop or a crash. "
+    "It never reads the line through a GPIO request, because a plain read makes the line an input"
+    " and an input reads high and enables the PA.")
+P("The exit status is 0 when the line is low, 1 when another program holds the line (that "
+    "program owns the PA then and must be stopped first), and 2 for any other argument.")

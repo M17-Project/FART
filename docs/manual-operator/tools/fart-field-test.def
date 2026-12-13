@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: CC-BY-4.0 */
+/* The page of fart-field-test in the manual and its man page (gen-reference.py). */
+TOOL("fart-field-test", 8, "unattended field test of two LinHT units")
+SYNOPSIS("fart-field-test [--conf FILE] [--run DIR] run --schedule quick|full|all [options]")
+SYNOPSIS("fart-field-test [--conf FILE] plan [--schedule S] [--pa yes|no] [--profiles LIST] [-v]")
+SYNOPSIS("fart-field-test [--conf FILE] pa-allow yes|no")
+SYNOPSIS("fart-field-test [--conf FILE] safe-exit")
+SYNOPSIS("fart-field-test [--run DIR] status")
+P("@prog{fart-field-test} is the unattended two-unit field test, which the field UI starts as "
+    "@prog{fart-field-test@quick.service} or @prog{fart-field-test@full.service}. The procedure "
+    "is in @see{ch:linht-field-test} and the configuration @file{/etc/fart/field-test.conf} in "
+    "@see{ch:linht-files}. The runner owns @prog{fartd} for the test: it starts its own "
+    "@prog{fartd} for each step, with a configuration made from @file{fartd.ini}, on the control "
+    "socket of the normal station, so the UI and the logger keep working.")
+TABLE("Command, option", "Meaning, default", "34mm")
+ROW("@opt{--conf} 'FILE'",
+    "@file{/etc/fart/field-test.conf}")
+ROW("@opt{--run} 'DIR'",
+    "status, antenna and stop files, @file{/run/fart-ftest}")
+ROW("'run'",
+    "run the test")
+ROW("@opt{--schedule}",
+    "'run': 'quick' (the default), 'full' or 'all', 'plan': the same, as a filter")
+ROW("@opt{--base-ini} 'FILE'",
+    "'run': the configuration of the station, @file{/etc/fart/fartd.ini}")
+ROW("@opt{--state} 'DIR'",
+    "'run': the logs of the runs, @file{/var/lib/fart-ftest}")
+ROW("@opt{--fartd} 'PATH'",
+    "'run': @file{/opt/fart/bin/fartd}")
+ROW("@opt{--fartd-arg} 'ARG'",
+    "'run': an extra argument of @prog{fartd} (tests), may be repeated")
+ROW("@opt{--ctl} 'PATH'",
+    "'run': control socket, @file{/run/fart/fartd.ctl}")
+ROW("@opt{--chargerd} 'CMD'",
+    "'run': the client of the charger daemon, 'linht-chargerd', found in the 'PATH', in "
+    "@file{/usr/local/bin} or in @file{/usr/bin}, or 'none' for no battery readings, which allows"
+    " no PA step")
+ROW("@opt{--logger-status} 'FILE'",
+    "'run': @file{/run/fart-field/status.json}")
+ROW("@opt{--gitrev} 'FILE'",
+    "'run': the version of the test, @file{/opt/fart/share/field-test/gitrev}")
+ROW("@opt{--iface} 'IF'",
+    "'run': 'radio0'")
+ROW("@opt{--bind} 'ADDR'",
+    "'run': address of the UDP control socket, '0.0.0.0'")
+ROW("@opt{--host} 'NAME'",
+    "'run': host name in the logs, for information only")
+ROW("@opt{--profiles} 'LIST'",
+    "'run', 'plan': profiles instead of those of the schedule (tests)")
+ROW("@opt{--role}",
+    "'run': 'listener', 'caller' or 'none', default the file @file{RUN/role} that the UI writes")
+ROW("'plan'",
+    "print the plan of a run without the radio, @opt{--pa} assumes the PA permission, @opt{-v}, "
+    "@opt{--verbose} prints more")
+ROW("'pa-allow'",
+    "set 'pa_allow' in the configuration file")
+ROW("'safe-exit'",
+    "drive the PA enable line low with @prog{fart-pa-safe}, only when 'pa_allow = yes' (the "
+    "'ExecStopPost' of the unit)")
+ROW("'status'",
+    "print @file{status.json} and @file{results.txt}")
+P("'run' ends with exit status 1 when it cannot start, and then writes the reason to "
+    "@file{status.json} for the UI. 'status' returns 1 when there is no status yet.")
