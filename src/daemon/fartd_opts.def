@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * The command line options of fartd, with their documentation.
+ *
+ *   OPT(short, long, arg, key, doc)
+ *
+ * short  the letter of the short option, 0 for none
+ * long   the long option without "--"
+ * arg    name of the argument, "" for an option without one
+ * key    the key of fartd.ini that the option sets, as SECTION.KEY, or ""
+ *        for an option that main.c handles itself. An option with a key
+ *        and without an argument sets the key to "no".
+ * doc    full sentences, plain ASCII
+ *
+ * main.c makes the option table of getopt and the text of --help from
+ * these rows, and the man page and the manual are made from them too.
+ */
+OPT(c, "config", "FILE", "",
+    "Read the configuration from FILE. Without it fartd starts from the "
+    "built-in defaults.")
+OPT(n, "name", "NAME", "station.name",
+    "Name of the station on this host and on the virtual medium.")
+OPT(g, "callsign", "CALL", "station.callsign",
+    "Callsign for the identification frames.")
+OPT(a, "address", "ADDR", "station.address",
+    "Node address from 1 to 0xFFFE, or auto.")
+OPT(N, "network-id", "ID", "station.network_id",
+    "Network identifier.")
+OPT(s, "medium", "PATH", "radio.medium",
+    "Socket of fart-channeld, for the virtual backend.")
+OPT(p, "profile", "N", "phy.profile",
+    "Number of the PHY profile. 'fartctl profiles' lists them.")
+OPT(i, "ipv4", "A.B.C.D/LEN", "net.ipv4",
+    "IPv4 address of the interface.")
+OPT(t, "tun", "NAME", "net.tun_name",
+    "Name of the network interface.")
+OPT(0, "no-tun", "", "net.tun",
+    "Run without the network interface.")
+OPT(m, "monitor", "HOST[:PORT]", "monitor.monitor_udp",
+    "Send a copy of each sent or received MPDU to a UDP destination for "
+    "the Wireshark dissector. Separate up to 4 destinations with commas.")
+OPT(C, "control", "PATH", "control.socket",
+    "Create the control socket at PATH. With none fartd opens no control "
+    "socket.")
+OPT(T, "test-traffic", "DST,RATE_PPS,SIZE[,COUNT[,echo|udp]]", "test.traffic",
+    "Start the traffic generator, as the command 'fartctl traffic'.")
+OPT(S, "seed", "N", "station.seed",
+    "Seed the random numbers of the MAC (backoff and the unique "
+    "identifier of the station). Without it fartd takes a new seed from "
+    "the system at every start.")
+OPT(x, "stop-after", "SEC", "station.stop_after_s",
+    "Exit when the station clock reaches SEC seconds after the start, "
+    "for tests.")
+OPT(o, "set", "[SECTION.]KEY=VALUE", "",
+    "Set any key of the configuration. The section is needed when two "
+    "sections have a key of this name.")
+OPT(l, "log-level", "LEVEL", "station.log_level",
+    "Log level: error, warn, info, debug or trace.")
+OPT(v, "verbose", "", "",
+    "Increase the log verbosity by one level. Repeat the option to "
+    "increase it further.")
+OPT(q, "quiet", "", "",
+    "Log errors and warnings only.")
+OPT(0, "check-config", "", "",
+    "Read the configuration and the other options as at the start, print "
+    "the first error, and exit without starting the station: exit status "
+    "0 when fartd would accept them, 2 otherwise.")
+OPT(0, "help-config", "", "",
+    "Print every key of the configuration with its default, its values "
+    "and its meaning, and exit.")
+OPT(V, "version", "", "",
+    "Print the version and exit. A release shows its tag and the short "
+    "hash of the commit, for example v2026.12.13-1a2b3c4. A build with "
+    "the alsa backend also prints the ALSA period and the capture buffer "
+    "that the build fixed for its platform.")
+OPT(h, "help", "", "",
+    "Print the options and exit.")

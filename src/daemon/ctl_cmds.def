@@ -1,0 +1,401 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * The commands of the fartd control socket, with their documentation.
+ *
+ *   CTL_CMD(word, args, output, summary, doc)
+ *
+ * word     first word of the command (a C identifier)
+ * args     the arguments of this form, "" for none. A command with
+ *          several forms has one row per form.
+ * output   the sections and tables of the answer, separated by spaces
+ *          (ctl_fields.def); a table has a "+" before its name
+ * summary  one line for the command list of "help"
+ * doc      what the command does, for "fartctl help WORD", the man page
+ *          and the manual: full sentences, plain ASCII
+ *
+ * fartd refuses a first word that has no row here (ctl.c), fartctl
+ * answers "help" from the same rows, and the manual and the man page are made
+ * from them (docs/manual-operator/gen-reference.py). The test
+ * doc_reference fails when a row has no text.
+ */
+CTL_CMD(status, "", "status",
+    "station, radio and interface at a glance",
+    "Shows who the station is (name, callsign, node address, role), which PHY "
+    "profile and carrier it uses, whether the transmitter is allowed, and "
+    "the state of the interface. It is the first command to run when "
+    "something does not work.")
+CTL_CMD(neighbours, "", "+neighbour",
+    "stations heard, with signal and link quality",
+    "Lists every station whose frames this station decoded within the "
+    "neighbour timeout, with the signal level and SNR of its last frame, "
+    "the bit error rates in both directions, the profile in use towards it "
+    "and the state of its signature.")
+CTL_CMD(mac, "", "mac",
+    "MAC counters",
+    "Prints the counters of the MAC since the start of fartd: packets "
+    "queued, sent and delivered, frames by type, retries and timeouts, "
+    "channel access, rate selection, aggregation, QoS and relay.")
+CTL_CMD(phy, "", "phy",
+    "PHY counters, carrier sense, CPU time per block",
+    "Prints the parameters of the PHY profile in use, the counters of the "
+    "receiver (frames detected, CRC results, HARQ), the noise floor and the "
+    "carrier sense threshold, and the processing time per block of samples.")
+CTL_CMD(timing, "", "timing",
+    "MAC timing in microseconds",
+    "Prints the timing that the MAC derived from the profile and the "
+    "radio: the slot, the interframe spaces, the timeouts and the airtime "
+    "of typical frames.")
+CTL_CMD(net, "", "net lan +lan_prefix +lan_route +peer +peer6 +route +ipnb",
+    "IP adapter counters, addresses and the address maps",
+    "Prints the counters of the IP adapter between the TUN interface and "
+    "the MAC, the IPv6 state of the station, the wired network behind it, "
+    "and the maps from IP addresses and prefixes to node addresses.")
+CTL_CMD(uplink, "", "uplink",
+    "hotspot uplink or client NAT: state and settings",
+    "Shows the interfaces between which the station forwards, the state "
+    "of the forwarding, the settings of [uplink] or of [lan] ipv4 and the "
+    "runs of the program of [net] netfilter_cmd.")
+CTL_CMD(assoc, "", "assoc +client +network",
+    "hotspot mode: the association or the clients",
+    "On a client it shows the state of the association with the hotspot "
+    "and what the hotspot assigned (addresses, lease). On a hotspot it "
+    "shows the network and one row per client. Every role adds the "
+    "networks it hears.")
+CTL_CMD(networks, "", "+network",
+    "hotspot networks heard, with signal and key state",
+    "Lists the networks whose BEACON this station decoded within the "
+    "neighbour timeout: the hotspot, the name of the network, whether it "
+    "is closed, whether it has an uplink, what it offers, the signal and "
+    "the state of its key. On a client the row of the network it chose "
+    "has selected=1.")
+CTL_CMD(network, "", "assoc +client +network",
+    "client: the network it wants",
+    "Shows the association of the client, with the wanted network in "
+    "assoc.network_want.")
+CTL_CMD(network, "NAME | any", "assoc +client +network",
+    "client: join the network NAME, or the best one",
+    "Sets the network that the client joins until the next start, as "
+    "[client] network does. When the hotspot of the client now is not of "
+    "that network, the client ends its association and scans again.")
+CTL_CMD(auth, "", "auth",
+    "signed control frames: policy, own key, checks",
+    "Shows the policy for signed frames, the key of this station with its "
+    "fingerprint, how many keys of other stations are known, and the "
+    "counters of the signature checks.")
+CTL_CMD(keys, "", "+key +stranger",
+    "keys of the other stations, and the strangers",
+    "Lists the keys of the known-keys file with their state (verified, "
+    "heard or denied) and fingerprint, and the strangers: stations that "
+    "the policy keeps out, with the reason.")
+CTL_CMD(keys, "reload", "+key +stranger",
+    "read the known-keys file again",
+    "Reads the known-keys file again after it was edited by hand, and "
+    "prints the keys.")
+CTL_CMD(trust, "WHO [hotspot]", "+key +stranger",
+    "confirm a heard key",
+    "The operator confirms a key that was heard on the air. WHO is its "
+    "fingerprint, its key ID or the callsign. Compare the fingerprint with "
+    "the other operator over another channel first. With the word hotspot "
+    "the key may also sign the frames of a hotspot (BEACON, ACCEPT and "
+    "REJECT). A callsign has one verified key, so the command fails when "
+    "the callsign has another one: replace is the command for a station "
+    "with a new key. The answer is the key list.")
+CTL_CMD(trust, "CALLSIGN PUBKEY [hotspot]", "+key +stranger",
+    "add a key that was not heard",
+    "Adds the public key of a station that was not heard yet. PUBKEY is "
+    "the 64 hexadecimal digits of the public line of its key file. It "
+    "fails when the callsign has a verified key already.")
+CTL_CMD(replace, "CALLSIGN FINGERPRINT", "+key +stranger",
+    "replace the verified key of a callsign by its new key",
+    "For a station that changed its key. FINGERPRINT is the fingerprint "
+    "or the key ID of the new key, which was heard on the air, and "
+    "CALLSIGN is the callsign that you compared it for. The command fails "
+    "when the key was heard with another callsign, because the station "
+    "chooses the callsign that it sends. The new key is verified and the "
+    "key that was verified so far gets the deny mark, in one step that is "
+    "written to the storage before the answer, so the callsign is never "
+    "without a verified key and the old key cannot come back by itself. "
+    "Compare the new fingerprint with the other operator over another "
+    "channel first, as for a changed host key of ssh. The new key keeps "
+    "the role of the old one: it gets the hotspot mark when the old key "
+    "had it, so that the clients of a hotspot are not locked out, and "
+    "'trust FINGERPRINT hotspot' adds the mark later. The command also fails for a denied key, which needs forget first, "
+    "and when the callsign has no verified key, where trust confirms a "
+    "first key.")
+CTL_CMD(deny, "WHO", "+key +stranger",
+    "mark a key as denied",
+    "Marks the key as denied, so that frames signed with it are dropped. "
+    "WHO is a fingerprint, a key ID or a callsign.")
+CTL_CMD(forget, "WHO", "+key +stranger",
+    "remove a key from the known-keys file",
+    "Removes the key from the known-keys file. A neighbour, a client or "
+    "a hotspot that was verified with it is dropped at once, and the "
+    "station is treated as unknown again when it is heard the next time.")
+CTL_CMD(wake, "", "wake",
+    "silent hotspot and client probing",
+    "On a hotspot it shows the beacon mode, whether the hotspot is asleep "
+    "or awake, the clients present and why beacons were sent. On a client "
+    "it shows whether the client probes for a hotspot. A peer prints "
+    "nothing.")
+CTL_CMD(monitor, "", "monitor",
+    "Wireshark monitor: destinations and counters",
+    "Shows the UDP destinations of the monitor records (a copy of each "
+    "MPDU for the Wireshark dissector) and how many records fartd sent or "
+    "dropped.")
+CTL_CMD(safety, "", "safety",
+    "transmitter inhibits and watchdog",
+    "Shows the operator switch of the transmitter, the idle and "
+    "temperature inhibits, the transmit watchdog and how often each of "
+    "them stopped the transmitter.")
+CTL_CMD(radio, "", "radio",
+    "radio backend: settings, counters, switch times",
+    "Shows the backend, the carrier, the attenuators and gains, and the "
+    "counters of the backend with the measured times of the switch "
+    "between receive and transmit. The counters depend on the backend.")
+CTL_CMD(test, "", "test",
+    "traffic generator counters",
+    "Shows the state and the counters of the built-in traffic generator: "
+    "test packets sent and received, losses, latency and, with echo, the "
+    "round-trip time (RTT).")
+CTL_CMD(all, "", "status +neighbour mac phy timing net lan +lan_prefix "
+    "+lan_route +peer +peer6 +route +ipnb uplink assoc +client +network auth "
+    "wake monitor safety radio profile test busy scan rec rx",
+    "the answers of all status commands at once",
+    "Prints the answers of status, neighbours, mac, phy, timing, net, "
+    "uplink, assoc, auth, wake, monitor, safety, radio, profile, test, busy, scan, "
+    "rec and rx in one answer. Use it with --json to store a snapshot of the station.")
+CTL_CMD(txpower, "", "txpower +level",
+    "transmit power levels and the current one",
+    "Shows the transmit power level in use and the levels from [txpower] "
+    "levels, with the reason why a level is not allowed.")
+CTL_CMD(txpower, "N | next", "txpower +level",
+    "select level N, or the next allowed level",
+    "Selects the transmit power level N of the table, or with next the "
+    "next level that is allowed (after the last one comes the first). A "
+    "level with the PA needs [txpower] pa_allow = yes, a calibrated level "
+    "and a drive up to pa_max_drive_db. The choice is stored in the level "
+    "file. During a burst the command waits for its end, up to 1 s.")
+CTL_CMD(atten, "DB1 DB2", "atten",
+    "receive attenuators, 0 to 31.5 dB each",
+    "Sets the two receive attenuators of the RF path through the RF path "
+    "helper. "
+    "During a burst the command waits for its end, up to 1 s.")
+CTL_CMD(rxgain, "LNA PGA", "rxgain",
+    "receive gains: LNA 0 to 48 dB, PGA 0 to 30 dB",
+    "Sets the LNA and PGA gain of the receiver through the RF path helper. "
+    "During a burst the command waits for its end, up to 1 s.")
+CTL_CMD(agg, "[FRAMES [MS]]", "agg",
+    "show or set the aggregation limits",
+    "Shows the limits of the frame aggregation, or sets them until the "
+    "next start: FRAMES is the number of MPDUs per channel access (1 "
+    "switches aggregation off), MS the aggregate airtime limit in "
+    "milliseconds.")
+CTL_CMD(iqtap, "[PATH MAX_BYTES [cf32|sc16] | off]", "iqtap",
+    "record the received I/Q samples to a file",
+    "Writes the received I/Q samples of the PHY to the file PATH until "
+    "MAX_BYTES are written (0 means no limit) or until iqtap off. The "
+    "format is cf32 (two 32 bit floats per sample, the default) or sc16 "
+    "(two 16 bit integers). Without arguments it shows the state.")
+CTL_CMD(burstlog, "[PATH [bytes|nobytes] | off]", "burstlog",
+    "log every burst sent and received to a file",
+    "Writes the burst log of [test] burst_log to the file PATH until "
+    "burstlog off: one line for every burst that the station sends, for "
+    "every burst whose sync word its receiver found (decoded, or dropped "
+    "with the reason), for every gap in the received samples and for every "
+    "fault of the radio. bytes or nobytes replaces [test] burst_log_bytes "
+    "for this log. Without arguments it shows the state.")
+CTL_CMD(txobs, "", "txobs +txslot",
+    "online TX DC calibration and die temperature",
+    "Shows how the station observes its own bursts for the online TX DC "
+    "calibration and the die temperature: the counters, the last die "
+    "temperature reading, and one row per level and radio state with its "
+    "pair, the state of its tracker and the last result.")
+CTL_CMD(dpd, "[reload | off | on]", "dpd",
+    "digital predistortion of the transmitter",
+    "Shows the state of the lookup table predistorter of [radio] tx_dpd, "
+    "reads the table file again, or switches the predistorter off and on.")
+CTL_CMD(txdc, "[I Q]", "txdc",
+    "TX DC correction of the current power level",
+    "Shows the DC correction of the transmitter for the power level in "
+    "use, which cancels the LO leakage. With the online TX DC calibration "
+    "this is the pair of its tracker ('txobs'), and setting a pair is an "
+    "error, because the tracker owns it. Without it (a radio that cannot "
+    "observe its bursts, or [radio] tx_dc_every = 0) I Q sets the pair of "
+    "[radio] tx_dc for the level, each in the range -1 to 1 of the DAC "
+    "full scale.")
+CTL_CMD(carrier, "[reset]", "+carrier",
+    "residual carrier of each transmitter heard",
+    "Shows for each transmitter heard the mean carrier of its bursts "
+    "since the last reset. With reset the measurements behind the means "
+    "are cleared and the means start again.")
+CTL_CMD(tx, "", "tx",
+    "transmitter now: keyed, time since the last burst",
+    "Shows whether a burst is on the air and the time since the start and "
+    "the end of the last burst. A user interface on the same board uses "
+    "it to ignore key presses during a burst.")
+CTL_CMD(tx, "on | off", "",
+    "operator switch of the transmitter",
+    "Switches the transmitter on or off. With off the station sends "
+    "nothing and still receives. A client that is associated first "
+    "sends its LEAVE frames, so that the hotspot ends the lease at once: "
+    "the command answers at once, and the transmitter sends these frames "
+    "and nothing else until the last one has left, at most 3 s "
+    "(status.tx_leaving). tx on is refused while the receiver scans "
+    "(scan HZ).")
+CTL_CMD(freq, "[HZ [CORR_HZ]]", "freq",
+    "carrier frequency and its correction",
+    "Shows the carrier and the frequency correction, or changes them at "
+    "run time through the RF path helper. The change is not written to "
+    "the configuration. During a burst the command waits for its end, up "
+    "to 1 s.")
+CTL_CMD(freq, "corr HZ", "freq",
+    "change only the frequency correction",
+    "Changes only the frequency correction and keeps the carrier.")
+CTL_CMD(spectrum, "[SINCE]", "spectrum +specrow",
+    "power spectrum of the received samples, row by row",
+    "Starts the spectrum of the received samples and prints its rows: one "
+    "row every 250 ms with the highest and the mean power of each of the "
+    "256 FFT bins, two hex digits per bin. With SINCE only the rows after "
+    "that sequence number are printed, else all kept rows (at most 8). "
+    "The rows stop 3 s after the last spectrum command. A user interface "
+    "draws its waterfall from them.")
+CTL_CMD(scan, "", "scan",
+    "receive-only retune: state",
+    "Shows whether the receiver looks at another frequency than the "
+    "carrier of the configuration, at which one, and the time until the "
+    "watchdog returns it.")
+CTL_CMD(scan, "HZ", "scan",
+    "tune the receiver to HZ without changing the carrier",
+    "Tunes the receiver to the channel centre HZ through the RF path "
+    "helper, to look at another frequency. The carrier of the "
+    "configuration stays, the transmitter is inhibited and the PHY gets "
+    "silence, so the station neither sends nor decodes there and does "
+    "not hear its peers. The helper refuses a frequency outside its "
+    "transmit range. The command is refused while the transmitter switch "
+    "is on. The scan ends with scan off, and by itself 10 s after the "
+    "last scan or spectrum command. The TX DC pairs belong to the LO, so "
+    "after the return each level uses its stored pair of the carrier again.")
+CTL_CMD(scan, "off", "scan",
+    "back to the carrier of the configuration",
+    "Tunes the receiver back to the carrier of the configuration and ends "
+    "the transmitter inhibit of the scan.")
+CTL_CMD(busy, "", "busy",
+    "busy channel detector: signals that are not FART",
+    "Shows how much of the last seconds the channel was busy with signals "
+    "that are not FART frames, whether a steady signal of a few kHz sits in the "
+    "channel, the state that follows from both, and the I/Q snapshots. "
+    "FART frames that the PHY decodes, also of another network, never "
+    "count, nor do spurs of one or two FFT bins. While such a signal is "
+    "seen the station does not transmit.")
+CTL_CMD(rx, "", "rx",
+    "RX sleep: asleep or awake, and why",
+    "Shows whether the receiver may sleep ([radio] rx_sleep), whether it "
+    "sleeps now, for how long, and what holds it awake: the transmitter "
+    "switch, a spectrum client, a scan, a recording, the I/Q tap, a profile "
+    "change or rx listen.")
+CTL_CMD(rx, "listen [S]", "rx",
+    "keep the receiver awake for S seconds",
+    "Wakes the receiver at once and keeps it awake for S seconds, 5 when S "
+    "is not given, at most 60. A user interface uses it before it switches "
+    "the link on: the busy channel detector needs about 3 s of samples for "
+    "its first verdict after a wake.")
+CTL_CMD(rec, "", "rec",
+    "I/Q recording: state and the space left",
+    "Shows whether a recording runs, its file and length, and the space "
+    "and the recording time that are left in [rec] dir.")
+CTL_CMD(rec, "start [LABEL]", "rec",
+    "start an I/Q recording of the received samples",
+    "Records the received samples into [rec] dir as SigMF (ci16_le data "
+    "and a JSON description with the frequency, the profile, the "
+    "attenuators, the gains and the time) until rec stop, the budget of "
+    "[rec] budget_mb or a profile of another sample rate. A retune starts "
+    "a new capture segment of the description. LABEL (letters, digits, - "
+    "and _) goes into the file name and the description.")
+CTL_CMD(rec, "stop", "rec",
+    "stop the I/Q recording",
+    "Stops the recording and writes its description.")
+CTL_CMD(hello, "[MS | default]", "hello",
+    "show, set or reset the HELLO interval",
+    "Shows the interval of the HELLO frames, sets it to MS milliseconds "
+    "(200 to 600000) until the next start, or sets it back to the value "
+    "of the configuration.")
+CTL_CMD(profiles, "", "+profile",
+    "list the available PHY profiles",
+    "Lists the PHY profiles with their number, name, sample rate and "
+    "occupied bandwidth.")
+CTL_CMD(profile, "[N]", "profile",
+    "show or select the PHY profile",
+    "Shows the profile in use and the counters of the changes. With N the "
+    "station changes to profile N at run time, also to another sample "
+    "rate, and the answer comes when the change is done. The other "
+    "stations must change too.")
+CTL_CMD(traffic, "DST,RATE_PPS,SIZE[,COUNT[,echo|udp]] | off", "",
+    "start or stop the traffic generator",
+    "Sends test packets of SIZE bytes to the node DST at RATE_PPS packets "
+    "per second (0 means as fast as the MAC takes them), COUNT packets or "
+    "without end. With echo the receiver sends each packet back, which "
+    "gives the round-trip time (RTT). The payload of a packet is "
+    "pseudo-random from the address of the sender and the sequence "
+    "number, so the receiver checks every byte. With udp each packet is a "
+    "UDP datagram of SIZE bytes (44 or more) from the IPv4 address of the "
+    "station to the address that DST announced, port 9, and it takes the "
+    "way of a datagram of the kernel through the IP adapter, so the net "
+    "counters of both stations count it and the test counters of the "
+    "receiver do not. The command test shows the counters.")
+CTL_CMD(peer, "A.B.C.D[/LEN] ADDR", "",
+    "static IPv4 map entry",
+    "Maps an IPv4 address or prefix to the node address ADDR until the "
+    "next start.")
+CTL_CMD(peer, "IPV6[/LEN] ADDR", "",
+    "static IPv6 map entry",
+    "Maps an IPv6 address or prefix to the node address ADDR until the "
+    "next start.")
+CTL_CMD(route, "", "+route",
+    "the prefixes that go to a node",
+    "Lists the IPv4 and IPv6 prefixes that are sent to a node, from the "
+    "configuration, from HELLO frames and from route add.")
+CTL_CMD(route, "add PREFIX/LEN ADDR", "+route",
+    "send a prefix to a node",
+    "Datagrams for the IPv4 or IPv6 prefix go to the node ADDR, for hosts "
+    "behind a neighbour. fartd also adds the kernel route on the "
+    "interface. The route ends with route del or when the node leaves or "
+    "times out.")
+CTL_CMD(route, "del PREFIX/LEN", "+route",
+    "remove a prefix added with route add",
+    "Removes the prefix and its kernel route.")
+CTL_CMD(address, "", "status",
+    "node address of this station and its state",
+    "Shows the address lines of the status section: the node address, "
+    "where it came from, and the state of an address conflict.")
+CTL_CMD(address, "auto | new | ADDR", "status",
+    "change the node address",
+    "With auto the station takes the address derived from its callsign, "
+    "with new a new random address, and ADDR sets a fixed address from 1 "
+    "to 0xFFFE. The answer is the address lines of the status section.")
+CTL_CMD(resolve, "CALLSIGN", "resolve",
+    "node address and IPv4 address of a callsign",
+    "Gives the node address and the IPv4 address of a callsign. For a "
+    "heard station fartd takes them from the neighbour table. For any "
+    "other callsign it derives the address from the callsign, which is "
+    "only an estimate, because that station may have changed its address.")
+CTL_CMD(pool6, "PREFIX/LEN [CLIENT_LEN] | off", "assoc +client +network",
+    "hotspot: set the IPv6 pool",
+    "Sets the IPv6 pool of a hotspot at run time, for a prefix that the "
+    "upstream network delegated. The clients join again and get their "
+    "prefix of the new pool. LEN is 32 to 64. CLIENT_LEN is the prefix "
+    "length that a client gets, above LEN and 48 to 64, 64 by default.")
+CTL_CMD(ula, "CALLSIGN", "ula",
+    "unique local IPv6 prefix of a callsign",
+    "Computes the unique local IPv6 prefix that belongs to a callsign, the "
+    "address of that station in it and the prefix of its wired network.")
+CTL_CMD(log, "LEVEL", "",
+    "log level: error, warn, info, debug or trace",
+    "Changes the log level of fartd until the next start.")
+CTL_CMD(quit, "", "",
+    "stop the station",
+    "fartd sends its LEAVE frames and exits.")
+CTL_CMD(help, "[COMMAND]", "",
+    "this list, or one command with its fields",
+    "Lists the commands, or with a command word describes that command "
+    "and the fields of its output. fartctl answers help itself from the "
+    "tables it was built with, so it needs no running fartd.")

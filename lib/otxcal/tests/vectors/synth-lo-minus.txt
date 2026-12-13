@@ -1,0 +1,10 @@
+# made by the numpy reference model that the estimator was developed against (13 taps), seed 12
+fs 250000.0
+lo_hz -31250.000
+pair -0.463964969 -0.708782366
+true_lag 656
+true_residual -4.633122549e-03 1.500574552e-02
+py_residual -4.694785334e-03 1.484753377e-02
+py_gain_db -41.1197
+py_evm_db -46.151
+py_lag 656

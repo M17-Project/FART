@@ -1,0 +1,1609 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * The output fields of the fartd control socket, with their
+ * documentation: what fartctl prints.
+ *
+ *   CTL_SECTION(section, doc)        what the section shows
+ *   CTL_F(section, key, unit, doc)   one value line "section.key=value"
+ *   CTL_TABLE(table, doc)            what one row of the table is
+ *   CTL_C(table, column, unit, doc)  one column of a table row
+ *
+ * The rows of a section or a table follow its CTL_SECTION or CTL_TABLE
+ * row, in the order in which ctl.c prints them. A key with a number or a
+ * class in its name has one row, with N or CLASS in place of it.
+ *
+ * unit: "" (a text or a plain number), "s", "ms", "us", "Hz", "dB",
+ * "dBFS", "dBm", "degC", "bytes", "frames", "samples", "blocks", "slots",
+ * "count" (events since the start), "0/1" (a flag), "hex", "Bd", "bit/s",
+ * "%", "ratio". A key that ends in a unit (_ms, _hz, _db, ...) must have
+ * that unit.
+ * doc: full sentences, plain ASCII, no double quote and no backslash.
+ *
+ * ctl.c prints a value only through the macros F(), FK() and COL(), which
+ * name a row of this file (ctl_doc.h), so a field without a row does not
+ * compile. The test doc_reference fails for a row that ctl.c does not
+ * print. fartctl prints these texts ("fartctl help COMMAND"), and the man
+ * page and the manual are made from them
+ * (docs/manual-operator/gen-reference.py).
+ */
+
+/* ------------------------------------------------------------ status */
+CTL_SECTION(status, "The station at a glance: identity, node address, rates of the stream, "
+    "transmitter state, interface and the keys that the LinHT field tools read. "
+    "The command 'status' prints it, and 'all' prints it first.")
+CTL_F(status, name, "", "Name of the station, from [station] name.")
+CTL_F(status, callsign, "", "Callsign of the station, from [station] callsign.")
+CTL_F(status, address, "hex", "Node address of the station in the FART network, as four hex "
+    "digits with 0x in front. The command 'address' prints the same value without the "
+    "prefix 'status.'.")
+CTL_F(status, address_mode, "", "Whether the station may change its node address: 'auto' when "
+    "it moves to another address after it loses a conflict, 'fixed' when it keeps the address. "
+    "A hotspot and a station with [station] address are always fixed.")
+CTL_F(status, address_source, "", "Where the node address came from: 'config' ([station] "
+    "address), 'stored' (the file of [station] address_file), 'callsign' (the hash of the "
+    "callsign), 'random' (drawn, because there is no callsign), 'moved' (a new address after a "
+    "conflict) or 'ctl' (set with the command 'address').")
+CTL_F(status, address_state, "", "State of the claim of the node address: 'ok', 'tentative' "
+    "while an automatic address is in its first seconds and not yet established, or 'conflict' "
+    "when another station has the address and this one cannot move, so that the operator must "
+    "choose another address.")
+CTL_F(status, address_conflict_with, "", "The station of the last address conflict: its "
+    "callsign, or 'uid:' with its station UID in hex when the callsign is not known. It is '-' "
+    "when there has been no conflict since fartd started.")
+CTL_F(status, address_conflict_age_s, "s", "Seconds of station time since the last address "
+    "conflict was seen, or '-' when there has been none.")
+CTL_F(status, address_conflicts, "count", "Address conflicts that the MAC has detected since "
+    "fartd started. A value that keeps growing means that two stations claim the same node "
+    "address again and again.")
+CTL_F(status, address_moved, "count", "Times the station moved to another node address after it "
+    "lost a conflict.")
+CTL_F(status, network_id, "hex", "Network identifier of [station] network_id, as four hex digits "
+    "with 0x in front.")
+CTL_F(status, time_s, "s", "Station time: the received samples since fartd started, in seconds "
+    "of the station clock. It runs with the radio stream, not with the system clock.")
+CTL_F(status, pid, "", "Process ID of fartd. Every start of fartd has another one, so a "
+    "client such as the LinHT field UI tells a new fartd from the one it talked to before, also "
+    "when it never found the control socket closed in between.")
+CTL_F(status, medium_time_s, "s", "Time of the medium in seconds, which the test traffic uses "
+    "for its time stamps. On the virtual radio it is the clock of fart-channeld, on a hardware "
+    "radio the time since fartd started.")
+CTL_F(status, sample_rate, "Hz", "Sample rate of the PHY profile now, in samples per second.")
+CTL_F(status, radio_rate, "Hz", "Sample rate of the transceiver stream in samples per second. "
+    "It equals sample_rate when the backend does not resample.")
+CTL_F(status, radio_rate_fixed, "Hz", "The only radio rate that the backend runs, in samples per "
+    "second, or 0 when it runs other rates too. A PHY profile runs on this backend only when its "
+    "sample rate divides this rate, so the backend linht-m33 (125000) runs the 25 kHz profiles 1 "
+    "to 6 and not the 110 kHz ones. The LinHT field UI offers only the profiles that fit.")
+CTL_F(status, clock_rate, "Hz", "Rate of the station clock in samples per second: the sample rate "
+    "of the profile at the start of fartd. It does not change when 'profile N' moves to "
+    "another sample rate, so that the timers of the MAC keep their meaning.")
+CTL_F(status, block_len, "samples", "Samples per block of the radio stream. fartd runs the PHY, "
+    "the MAC and the transmitter once per block.")
+CTL_F(status, phy_profile, "", "Number of the PHY profile in use.")
+CTL_F(status, phy_name, "", "Name of the PHY profile in use.")
+CTL_F(status, tx_enable, "0/1", "1 when the transmitter may send now: the operator switch is on "
+    "and neither the idle timeout nor the CPU temperature inhibits it.")
+CTL_F(status, tx_inhibit_reason, "", "Why the transmitter may not send: 'scan' (the receiver "
+    "looks at another frequency, 'scan HZ'), 'operator' (the switch of "
+    "'fartctl tx off' or [safety] tx_enable), 'temp' (the CPU is above [safety] max_cpu_temp_c), "
+    "'idle' (no local traffic for [safety] idle_tx_timeout_s) or 'none' when it may send. When "
+    "several apply, the first of this list is shown.")
+CTL_F(status, tx_leaving, "0/1", "1 while a client sends its LEAVE frames after 'tx off': the "
+    "operator switch is off already (status.tx_enable is 0), and the transmitter sends these frames "
+    "and nothing else until the last copy has left or the time limit is over, at most 3 s. The "
+    "hotspot then ends the lease at once.")
+CTL_F(status, radio_active, "0/1", "1 when fartd counts the radio as in use: always with [radio] "
+    "active = always, else while the operator switch of the transmitter is on. The RF path helper "
+    "is told each change, and on the LinHT it disables charging, with the charger in its "
+    "high-impedance state (HIZ), only while the radio is in use.")
+CTL_F(status, radio_active_helper, "", "The state of radio_active that the RF path helper last "
+    "accepted, 0 or 1. It is -1 when the helper has not been told yet, or when the helper is an "
+    "older one without this request.")
+CTL_F(status, radio_link, "0/1", "1 while a partner is associated: a client with a lease, a "
+    "hotspot with at least one client, or a peer with a partner in its neighbour table. An answer "
+    "to the partner must then come within the turnaround of the MAC. The RF path helper is told "
+    "each change ('link 0|1'), so that the platform can keep the host out of a deep idle state.")
+CTL_F(status, radio_link_helper, "", "The state of radio_link that the RF path helper last "
+    "accepted, 0 or 1. It is -1 when the helper has not been told yet, or when the helper has no "
+    "'link' request.")
+CTL_F(status, cpu_temp_c, "degC", "Last reading of the CPU temperature, taken once per second "
+    "from [safety] cpu_temp_path or the thermal zone of type cpu-thermal. It is nan when the "
+    "machine has no such sensor or the file cannot be read.")
+CTL_F(status, tx_active, "0/1", "1 while fartd hands the samples of a burst to the radio. "
+    "tx.active also counts the time a late burst is still on air.")
+CTL_F(status, queue_len, "", "MSDUs in the MAC: the queued ones plus the one in service. A queue "
+    "that stays long means that the channel cannot carry the offered traffic.")
+CTL_F(status, neighbours, "", "Number of stations in the neighbour table of the MAC.")
+CTL_F(status, tun, "", "Name of the network interface of the IP adapter, or 'none' when fartd "
+    "runs without one.")
+CTL_F(status, role, "", "Role of the station from [station] role: 'peer', 'hotspot' or 'client'.")
+CTL_F(status, uplink, "", "State of the uplink of a hotspot or of the NAT of a client, as "
+    "uplink.state, and '-' for a station that forwards nothing.")
+CTL_F(status, ipv4, "", "IPv4 address of this station with its prefix length, as A.B.C.D/LEN. It "
+    "is 0.0.0.0/0 while the station has no IPv4 address.")
+CTL_F(status, mtu, "bytes", "MTU of the interface: [net] mtu, 1500 when it is not set, and never "
+    "more than the largest MSDU of the MAC.")
+CTL_F(status, txqueuelen, "", "Length of the transmit queue of the interface in packets: [net] "
+    "txqueuelen, or when it is not set, about 1.5 s of airtime of full frames, from 4 to 100 "
+    "packets.")
+CTL_F(status, max_msdu, "bytes", "Largest MSDU that the MAC accepts with the PHY and thresholds "
+    "in use.")
+CTL_F(status, traffic, "", "'on' while the test traffic generator runs, else 'off'. test.traffic "
+    "has the same value.")
+CTL_F(status, log_level, "", "Log level now: 'error', 'warn', 'info', 'debug' or 'trace'. The "
+    "command 'log' changes it.")
+CTL_F(status, backend, "", "Radio backend from [radio] backend, for example 'virtual', 'alsa', "
+    "'linht-hwd' or 'linht-m33'.")
+CTL_F(status, backend_state, "", "State of the processor of the backend outside fartd, or '-' "
+    "when the backend has none. For linht-m33 the run of the M33 on its status page: 'live' "
+    "while fartd runs, 'done' after the run ended (RX sleep, a new stream), 'idle' before the "
+    "first run, or 'error:' with the reason, for example 'error:overrun'.")
+CTL_F(status, profile_pending, "", "Profile that a 'profile N' command has asked for and that is "
+    "not yet in use, or 0 when no change is in progress.")
+CTL_F(status, profile_changes, "count", "Profile changes at run time that succeeded since fartd "
+    "started.")
+CTL_F(status, radio_reopens, "count", "Profile changes that had to open the radio stream again "
+    "because the new profile has another sample rate.")
+CTL_F(status, radio_recovers, "count", "New set-ups of the transceiver after the ALSA stream "
+    "carried no valid samples (the receive DC near full scale). A growing value means that the "
+    "I2S stream of the transceiver breaks.")
+CTL_F(status, rf_center_hz, "Hz", "Centre frequency of the channel: [radio] center_hz, or the "
+    "value that 'freq' set at run time.")
+CTL_F(status, freq_corr_hz, "Hz", "Frequency correction of the radio: [radio] freq_corr_hz, or "
+    "the value that 'freq' set at run time.")
+CTL_F(status, lo_hz, "Hz", "Frequency of the local oscillator: the centre frequency plus the "
+    "correction minus [phy] low_if_hz.")
+CTL_F(status, occupied_bw_hz, "Hz", "Approximate 99 % bandwidth of the PHY profile in use.")
+CTL_F(status, hello_interval_ms, "ms", "Interval of the HELLO frames now, which 'hello' can "
+    "change at run time.")
+CTL_F(status, txpower, "", "Name of the transmit power level in use, such as 100mW, or '-' when "
+    "there is no level at all. A name with '*' is an estimate, not a measured power.")
+CTL_F(status, txpower_pa, "0/1", "1 when the level in use switches the external power amplifier "
+    "on. It is 0 without a level table.")
+CTL_F(status, txpower_dbm, "dBm", "Power of the level in use on the antenna connector, rounded to "
+    "1 dB, or nan without a level table.")
+CTL_F(status, txdc_state, "", "Online TX DC calibration of the level and radio state in use "
+    "(see 'txobs'): 'off' (the radio cannot observe its bursts or [radio] tx_dc_every is 0, "
+    "the pairs of [radio] tx_dc apply), 'none' (no pair yet: a bootstrap comes before the next burst), 'boot' (the "
+    "bootstrap runs), 'converge' (every burst is observed) or 'track' (converged, one "
+    "in [radio] tx_dc_every bursts is observed).")
+CTL_F(status, hotspot, "", "Hotspot only. State of the silent hotspot: 'periodic' (BEACON frames "
+    "all the time), 'silent' (no client present, no periodic BEACON) or 'awake' (a client is "
+    "present). wake.state has the same value.")
+CTL_F(status, hotspot_clients, "", "Hotspot only. Clients with a lease that the hotspot has heard "
+    "within the presence timeout.")
+CTL_F(status, probing, "0/1", "Client only. 1 while the HELLO frames of the client are probes "
+    "that ask a silent hotspot to answer.")
+CTL_F(status, tx_dpd, "", "State of the predistorter of [radio] tx_dpd, the same as dpd.state: "
+    "'off' (no table file), 'disabled' ('dpd off'), 'idle' (the profile has a constant envelope "
+    "and needs none), 'no-table' (no table for the level in use) or 'on'.")
+CTL_F(status, busy_state, "", "State of the busy channel detector, the same as busy.state, for "
+    "the one poll of a user interface.")
+CTL_F(status, busy_cause, "", "Cause of a busy channel, the same as busy.cause.")
+CTL_F(status, busy_share_pct, "%", "Share of the blocks with foreign signals, the same as "
+    "busy.share_pct.")
+CTL_F(status, busy_carrier_db, "dB", "Result of the carrier test, the same as busy.carrier_db.")
+CTL_F(status, scan, "0/1", "1 while the receiver looks at another frequency ('scan HZ'). "
+    "status.rf_center_hz stays the carrier of the configuration.")
+CTL_F(status, rx_state, "", "State of the receiver, the same as rx.state: 'awake', or 'asleep' "
+    "during an RX sleep ([radio] rx_sleep).")
+CTL_F(status, rx_state_s, "s", "Seconds in that state, the same as rx.state_s. After a wake the "
+    "busy channel detector has its first verdict after about 3 s.")
+
+/* -------------------------------------------------------- neighbours */
+CTL_TABLE(neighbour, "One row per station in the neighbour table of the MAC, which is a station "
+          "whose HELLO or BEACON passed the authentication policy and that was heard within "
+          "the neighbour timeout ([mac] neighbour_timeout_ms, or 3.5 HELLO intervals of that "
+          "station when it is 0).")
+CTL_C(neighbour, addr, "hex", "Node address of the neighbour, the source address of its frames.")
+CTL_C(neighbour, callsign, "", "Callsign from its last HELLO or BEACON, or from the callsign field "
+      "of its last frame, and '-' when none was received yet.")
+CTL_C(neighbour, ipv4, "", "IPv4 address and prefix length that the neighbour announces in its "
+      "HELLO, as A.B.C.D/LEN, or '-' when its last HELLO had no IPv4 address.")
+CTL_C(neighbour, last_heard_s, "s", "Time since the MAC received the last frame of this "
+      "neighbour with a good CRC, so a value that grows towards the neighbour timeout means "
+      "that the station is about to leave the table.")
+CTL_C(neighbour, rssi_dbfs, "dBFS", "Received power of the last frame of the neighbour that the "
+      "MAC accepted (good CRC, own network), as the PHY measured it over the whole burst, signal "
+      "plus noise, in dB relative to full scale.")
+CTL_C(neighbour, snr_db, "dB", "Signal to noise ratio of the last frame of the neighbour that the "
+      "MAC accepted, the data-aided PHY estimate in the symbol-rate bandwidth (Es/N0).")
+CTL_C(neighbour, max_mpdu, "bytes", "Largest MPDU (one MAC frame on air) that the neighbour takes, "
+      "from the capability field of its HELLO, and 0 before such a HELLO came.")
+CTL_C(neighbour, caps, "hex", "Capability bits of its last HELLO (FART_CAP_* in include/fart/mac.h), "
+      "for example 0x8 for block ACK, 0x80 for FART-HC header compression and 0x10000 for the "
+      "policy 'require'.")
+CTL_C(neighbour, profile, "", "PHY profile on which the last frame of the neighbour was received, "
+      "and 0 when the PHY did not report it.")
+CTL_C(neighbour, cfo_hz, "Hz", "Carrier frequency offset of the last frame with a good CRC from "
+      "this address (received carrier minus nominal carrier), taken by the daemon before the MAC, "
+      "and nan when the daemon has no link record for the address.")
+CTL_C(neighbour, rssi_db, "dBFS", "Received power of the last frame with a good CRC from this source "
+      "address, kept by the daemon before the MAC (also for frames of other networks), in dBFS "
+      "despite its name, and nan without a link record. It is the same PHY value as rssi_dbfs.")
+CTL_C(neighbour, rx_frames, "count", "Frames with a good CRC from this source address that the "
+      "daemon counted since the link record was made, and 0 without a record.")
+CTL_C(neighbour, tx_retry, "count", "Retransmissions (frames with the retry flag) that this station "
+      "sent to the neighbour, so a value that grows fast against rx_frames shows a link that loses "
+      "our frames or their acknowledgements.")
+CTL_C(neighbour, ber_rx, "ratio", "Bit error rate before the decoder of the last frame of the "
+      "neighbour at this station, estimated from the soft bits, and nan when the PHY gives no "
+      "estimate.")
+CTL_C(neighbour, ber_tx, "ratio", "Bit error rate before the decoder of our last frame at the "
+      "neighbour, as it reported it in its ACK or BLOCK_ACK, and nan when no report came.")
+CTL_C(neighbour, phy_mask, "hex", "PHY profiles that the neighbour receives, from the profile list "
+      "of its HELLO: bit k set means profile k (1 to 15), and 0 means that it sent no list.")
+CTL_C(neighbour, tx_profile, "", "PHY profile of our last DATA frame to this neighbour, chosen by "
+      "the rate selection, and 0 when none was sent yet.")
+CTL_C(neighbour, rx_profile, "", "PHY profile of the last DATA frame that the neighbour sent to this "
+      "station, which is what its rate selection chose for us, and 0 when none came yet. The "
+      "column profile is about its last frame of any kind, so it also follows its HELLO and its "
+      "acknowledgements.")
+CTL_C(neighbour, snr_tx, "dB", "Signal to noise ratio of our last frame at the neighbour, as it "
+      "reported it in its response (ACK, BLOCK_ACK or CTS), and nan when no report came.")
+CTL_C(neighbour, rate_q_db, "dB", "Link quality that the rate selection uses for this neighbour "
+      "now, and nan when the rate selection is off or has no estimate.")
+CTL_C(neighbour, auth, "", "Result of the signature check of its last HELLO or BEACON: 'verified' "
+      "(good signature of a known key with the callsign of that key), 'unknown-key' (signed with "
+      "a key that is not in the known-keys file) or 'unsigned' (no signature, or the policy is off).")
+CTL_C(neighbour, key, "hex", "Key ID of the signature of its last HELLO or BEACON, the first 8 "
+      "bytes of its public key as 16 hex digits, and '-' when the frame was unsigned.")
+CTL_C(neighbour, fp, "", "Fingerprint of the neighbour's public key, which the operators compare "
+      "over another channel before they confirm the key. A '-' means that the frame was unsigned "
+      "or that the key is not in the known-keys file.")
+CTL_C(neighbour, key_state, "", "State of its key in the known-keys file: 'verified', 'heard' (it "
+      "was on the air and nobody confirmed it) or 'denied', and '-' when the key is not in the file.")
+CTL_C(neighbour, auth_req, "0/1", "1 when the neighbour announces the policy 'require', which means "
+      "that it takes DATA only from stations whose key it knows.")
+CTL_C(neighbour, asked_key_age_s, "s", "Time since the neighbour asked for our public key (it does "
+      "not know our key yet), and -1 when it never asked.")
+CTL_C(neighbour, role, "", "Role that the neighbour announces in its last HELLO or BEACON: "
+      "'hotspot' (it sends BEACON frames), 'client' (the capability CLIENT) or 'peer'.")
+CTL_C(neighbour, partner, "0/1", "1 when this station exchanges data with the neighbour: a peer with "
+      "the other peers, a hotspot with its clients, a client with its hotspot and the other "
+      "clients, and with [auth] mode = require only with verified keys. The MAC drops DATA of a "
+      "station that is not a partner and sends it nothing.")
+
+/* --------------------------------------------------------------- mac */
+CTL_SECTION(mac, "Counters of the MAC since fartd started, with the state of the rate selection. "
+            "An MSDU is one IP packet that the MAC takes from the IP adapter, and an MPDU is one MAC "
+            "frame on air, so one MSDU can take several MPDUs (fragments and retransmissions).")
+CTL_F(mac, msdu_queued, "count", "MSDUs that the MAC took into its transmit queues.")
+CTL_F(mac, msdu_sent, "count", "MSDUs whose last fragment was sent: a broadcast once it was on air, "
+      "a unicast MSDU once it was acknowledged.")
+CTL_F(mac, msdu_delivered, "count", "Unicast MSDUs that the receiver acknowledged completely, so the "
+      "ratio against msdu_queued shows how much of the traffic reached its next hop.")
+CTL_F(mac, msdu_dropped, "count", "MSDUs that the MAC gave up: a full queue, the retry limit, the MSDU "
+      "lifetime, a drop by the queue management or the shutdown of the station.")
+CTL_F(mac, msdu_bytes_sent, "bytes", "Bytes of the MSDUs counted in msdu_sent.")
+CTL_F(mac, msdu_bytes_delivered, "bytes", "Bytes of the MSDUs counted in msdu_delivered.")
+CTL_F(mac, msdu_received, "count", "MSDUs that the MAC received completely (after reassembly and "
+      "reordering) and passed on to the IP adapter, relayed ones at their last hop included.")
+CTL_F(mac, msdu_bytes_received, "bytes", "Bytes of the MSDUs counted in msdu_received.")
+CTL_F(mac, tx_mpdu, "count", "MPDUs that the radio sent, control frames, HELLO and retransmissions "
+      "included.")
+CTL_F(mac, tx_bytes, "bytes", "Bytes of the MPDUs counted in tx_mpdu.")
+CTL_F(mac, tx_data, "count", "DATA frames sent, which includes retransmissions, the frames of "
+      "aggregates, broadcasts and CODED frames.")
+CTL_F(mac, tx_rts, "count", "RTS frames sent. RTS/CTS is the short request and answer that reserve "
+      "the channel before a long frame, so that hidden stations hold back.")
+CTL_F(mac, tx_cts, "count", "CTS answers that this station scheduled for an RTS addressed to it.")
+CTL_F(mac, tx_ack, "count", "Frames of this station that the receiver acknowledged with a "
+      "matching ACK (the count of ACKs received for us, not of ACKs sent).")
+CTL_F(mac, tx_hello, "count", "HELLO frames and the other management frames sent without "
+      "acknowledgement (BEACON and LEAVE included), but not JOIN, ACCEPT and REJECT.")
+CTL_F(mac, tx_bcast, "count", "Frames sent to the broadcast address, HELLO and BEACON included.")
+CTL_F(mac, tx_retry, "count", "Retransmissions of DATA frames, also of the frames of an aggregate "
+      "that the BLOCK_ACK reported missing, so a growing value shows losses on the links.")
+CTL_F(mac, tx_fail, "count", "Transmissions given up after the retry limit, which means that the "
+      "destination did not answer at all for that time.")
+CTL_F(mac, tx_error, "count", "Frames that did not go on air: the radio refused the transmission, "
+      "the daemon did not report its end, or the profile of the frame could not be used.")
+CTL_F(mac, ack_timeout, "count", "DATA frames for which no ACK came in time, so it grows when the "
+      "other station does not hear us or we do not hear its ACK.")
+CTL_F(mac, cts_timeout, "count", "RTS frames for which no CTS came in time, for the same reasons as "
+      "ack_timeout or because the other station had its channel reserved by another exchange.")
+CTL_F(mac, resp_late, "count", "ACK, CTS or BLOCK_ACK answers not sent because the frame was decoded "
+      "after the moment the answer was due, which points to a receiver that is too slow for the "
+      "timing of the profile.")
+CTL_F(mac, tx_resp_profile, "count", "Answers (ACK, BLOCK_ACK, CTS) sent on the PHY profile of the "
+      "frame they answer instead of on our own profile.")
+CTL_F(mac, resp_profile_fail, "count", "Answers that should have gone on the profile of the frame "
+      "they answer, but the radio refused that profile, so they went on our own profile.")
+CTL_F(mac, rate_select, "count", "Choices of the PHY profile for a DATA exchange made by the rate "
+      "selection.")
+CTL_F(mac, rate_change, "count", "Choices that changed the profile towards a neighbour, so a fast "
+      "growing value means that the link quality changes often or the selection oscillates.")
+CTL_F(mac, rate_report, "count", "Link reports of the receiver (SNR and bit error rate in ACK, "
+      "BLOCK_ACK or CTS) that the rate selection used.")
+CTL_F(mac, rate_stale, "count", "Choices made without a usable link estimate (none yet, or older "
+      "than the stale time), not counted in the mode 'arf'.")
+CTL_F(mac, rate_probe, "count", "Exchanges that tried the next faster profile to find out whether "
+      "the link carries it.")
+CTL_F(mac, rate_rev_limit, "count", "Choices of a slower profile than the forward link alone would get, "
+      "because this station hears the neighbour too weakly to decode its answer on the faster one.")
+CTL_F(mac, tx_bcast_profile, "count", "Management and broadcast frames sent on the broadcast profile "
+      "(see bcast_profile) instead of on our own profile.")
+CTL_F(mac, rate_tx_pN, "frames", "Unicast DATA frames sent on PHY profile N, retransmissions "
+      "included (a profile id above 15 counts as 0). Printed only for profiles that were used.")
+CTL_F(mac, rate_lost_pN, "frames", "Of the frames in rate_tx_pN, those that got no acknowledgement, "
+      "so the ratio of both is the loss rate of profile N. Printed only for profiles that were used.")
+CTL_F(mac, rate_air_s_pN, "s", "Airtime of the frames in rate_tx_pN. Printed only for profiles that "
+      "were used.")
+CTL_F(mac, bcast_profile, "", "PHY profile that broadcast and management frames use now: the first "
+      "profile of the rate table that all neighbours receive, or our own profile without rate "
+      "selection or without such a profile.")
+CTL_F(mac, rate, "", "Rate selection mode from [mac] rate: 'fixed' (always our own profile), 'arf', "
+      "'snr-v' or 'softrate-v'.")
+CTL_F(mac, rate_profile_lo, "", "Most robust PHY profile that the rate selection chooses from now, "
+      "and 0 when no rate selection runs: with rate = fixed, or when the group of our profile "
+      "has no rate table.")
+CTL_F(mac, rate_profile_hi, "", "Fastest PHY profile that the rate selection chooses from now, and "
+      "0 when no rate selection runs.")
+CTL_F(mac, rx_mpdu, "count", "Frames with a good CRC and a known protocol version that the MAC read, "
+      "frames for other stations and other networks included.")
+CTL_F(mac, rx_bytes, "bytes", "Bytes of the frames counted in rx_mpdu.")
+CTL_F(mac, rx_data, "count", "DATA frames for this station or for the broadcast address that the "
+      "policy let through.")
+CTL_F(mac, rx_rts, "count", "RTS frames heard, also those for other stations.")
+CTL_F(mac, rx_cts, "count", "CTS frames heard, also those for other stations.")
+CTL_F(mac, rx_ack, "count", "ACK frames addressed to this station.")
+CTL_F(mac, rx_hello, "count", "HELLO and BEACON frames that passed the authentication policy, and "
+      "LEAVE frames.")
+CTL_F(mac, rx_dup, "count", "Duplicate DATA frames dropped (a retransmission of a frame that was "
+      "already received), which grows when our ACKs or BLOCK_ACKs are lost.")
+CTL_F(mac, rx_bad, "count", "Bursts whose PHY header was read but whose payload failed the CRC, "
+      "outside our own transmissions, so a high value against rx_mpdu shows a weak or disturbed "
+      "channel.")
+CTL_F(mac, rx_other_net, "count", "Frames of another network id, which the MAC uses only for the "
+      "carrier sense.")
+CTL_F(mac, rx_malformed, "count", "Frames that could not be parsed or carry an impossible content "
+      "(for example a fragment in an aggregate or a broken relay header).")
+CTL_F(mac, rx_bad_text, "count", "Control frames dropped because their network name or DTN name is "
+      "too long or has a byte outside printable ASCII without the blank, for example the BEACON of a "
+      "hotspot with a blank in its name.")
+CTL_F(mac, rx_bad_version, "count", "Frames of another protocol version, which the MAC treats like "
+      "bad frames, so it waits the extended idle time EIFS after them before it sends.")
+CTL_F(mac, rx_unsupported, "count", "Frames of an unknown type or with the reserved authentication "
+      "trailer flag, which the MAC drops.")
+CTL_F(mac, rx_ack_unexpected, "count", "ACK frames for this station that fit no frame waiting for "
+      "its acknowledgement, for example a late ACK after a timeout.")
+CTL_F(mac, rx_frag_drop, "count", "Received fragments or frames dropped during reassembly or "
+      "reordering: out of order, too long, no memory, or a partial MSDU pushed out for a new one.")
+CTL_F(mac, reasm_timeout, "count", "Partial MSDUs given up because their missing fragments did not "
+      "arrive in time.")
+CTL_F(mac, cca_busy, "count", "Radio blocks in which the carrier sense reported a busy channel, our "
+      "own transmissions not counted.")
+CTL_F(mac, backoff_slots, "slots", "Idle slots counted down by the random backoff before an access.")
+CTL_F(mac, nav_set, "count", "Times a frame for another station set or extended the NAV, the "
+      "virtual carrier sense that keeps the channel reserved for the duration written in that frame.")
+CTL_F(mac, nav_reset, "count", "Times the NAV of an RTS was released because neither a CTS nor data "
+      "followed it.")
+CTL_F(mac, access_turn, "count", "Channel accesses in this station's slot of the fixed order of "
+      "the active stations (ordered access).")
+CTL_F(mac, access_backoff, "count", "Channel accesses after a random backoff, which in ordered access "
+      "are those in the open slot.")
+CTL_F(mac, access_xifs, "count", "Channel accesses after the short idle time that follows the last "
+      "frame of an exchange (ordered access only).")
+CTL_F(mac, access_n, "count", "Channel accesses whose waiting time went into access_wait_s.")
+CTL_F(mac, access_wait_s, "s", "Sum of the times from the moment a frame was ready to the start of "
+      "its access, so access_wait_s divided by access_n is the mean wait for the channel.")
+CTL_F(mac, queue_full, "count", "MSDUs refused because the transmit queue was full, no memory was "
+      "left or too many destinations had waiting MSDUs.")
+CTL_F(mac, msdu_expired, "count", "MSDUs dropped because they waited longer than the MSDU lifetime, "
+      "a sign that the offered traffic is more than the channel carries.")
+CTL_F(mac, addr_conflict, "count", "Frames of another station with our node address, and JOIN "
+      "requests (hotspot) with the address of another client.")
+CTL_F(mac, duty_defer, "count", "Radio blocks in which a ready access waited because the duty cycle "
+      "limit was used up.")
+CTL_F(mac, addr_moved, "count", "Changes of this station's node address, for example after a "
+    "conflict.")
+CTL_F(mac, addr_defend, "count", "Early HELLO frames sent to defend this station's node address in "
+      "a conflict.")
+CTL_F(mac, addr_notice_tx, "count", "Reports sent about two neighbours that use the same node "
+      "address.")
+CTL_F(mac, addr_notice_rx, "count", "Reports of other stations about this station's node address.")
+CTL_F(mac, airtime_tx_samples, "samples", "Airtime of all transmissions of this station, in "
+      "samples of the station clock (airtime_tx_s is the same in seconds).")
+CTL_F(mac, tx_beacon, "count", "BEACON frames sent (hotspot).")
+CTL_F(mac, tx_join, "count", "JOIN requests sent to a hotspot (client).")
+CTL_F(mac, tx_accept, "count", "ACCEPT answers sent to a JOIN (hotspot).")
+CTL_F(mac, tx_reject, "count", "REJECT answers sent to a JOIN (hotspot).")
+CTL_F(mac, rx_beacon, "count", "BEACON frames received that passed the authentication policy.")
+CTL_F(mac, rx_join, "count", "JOIN frames received, also those for another hotspot.")
+CTL_F(mac, rx_accept, "count", "ACCEPT frames received, also those for another client.")
+CTL_F(mac, rx_reject, "count", "REJECT frames received, also those for another client.")
+CTL_F(mac, rx_not_partner, "count", "DATA, CODED, RTS or BLOCK_ACK_REQ frames dropped because the "
+      "sender is not a partner (see neighbour.partner).")
+CTL_F(mac, tx_not_partner, "count", "MSDUs that the MAC refused because the destination is not a "
+      "partner, for example a peer that a client hears.")
+CTL_F(mac, lease_expired, "count", "Leases that ran out: of clients on a hotspot, of the "
+      "association with the hotspot on a client.")
+CTL_F(mac, leave_start, "count", "Times the client left its hotspot with LEAVE frames before the "
+      "transmitter went off ('tx off'), or before it joins another network.")
+CTL_F(mac, leave_cut, "count", "Of these, the times the LEAVE frames were given up before the last "
+      "copy had left.")
+CTL_F(mac, tx_agg, "count", "Aggregates started. An aggregate is a burst of several DATA frames that "
+      "the receiver acknowledges together with one BLOCK_ACK (block ACK).")
+CTL_F(mac, tx_agg_mpdu, "count", "DATA frames sent inside aggregates, retransmissions included.")
+CTL_F(mac, tx_bar, "count", "BLOCK_ACK_REQ frames sent, which ask the receiver to repeat its "
+      "BLOCK_ACK or to move its window.")
+CTL_F(mac, tx_ba, "count", "BLOCK_ACK answers that this station scheduled.")
+CTL_F(mac, rx_agg_mpdu, "count", "DATA frames of aggregates received for this station.")
+CTL_F(mac, rx_bar, "count", "BLOCK_ACK_REQ frames heard, also those for other stations.")
+CTL_F(mac, rx_ba, "count", "BLOCK_ACK frames received for this station.")
+CTL_F(mac, rx_ba_unexpected, "count", "BLOCK_ACK frames for this station that fit no aggregate "
+      "waiting for its acknowledgement.")
+CTL_F(mac, ba_timeout, "count", "Aggregates or BLOCK_ACK_REQ frames for which no BLOCK_ACK came in "
+      "time, counted once per aggregate.")
+CTL_F(mac, agg_resync, "count", "DATA frames with their own ACK that a queue out of step with "
+      "its receiver sent, so that the receiver starts its window behind them: the first frame "
+      "to a station and the first one after a frame or a window was given up.")
+CTL_F(mac, rx_reorder_held, "count", "Received MSDUs that waited in the reorder buffer for an "
+      "earlier one of the same aggregate stream.")
+CTL_F(mac, rx_reorder_timeout, "count", "Waits in the reorder buffer that ended by the timer because "
+      "the missing MSDU did not come.")
+CTL_F(mac, rx_reorder_skip, "count", "MSDUs that the receiver gave up because the sender moved its "
+      "window or the reorder timer ran out.")
+CTL_F(mac, qos_aqm_drop, "count", "MSDUs dropped by CoDel, the queue management that drops packets "
+      "which waited too long, so that the queue delay stays short under load.")
+CTL_F(mac, qos_pushout, "count", "MSDUs of a lower traffic class dropped from a full queue to make "
+      "room for one of a higher class.")
+CTL_F(mac, qos_preempt, "count", "Frames waiting for the channel that were put back into their queue "
+      "for an MSDU of a higher class.")
+CTL_F(mac, rdg_tx, "count", "Aggregates sent in a reverse direction grant (RDG), which means right "
+      "after our BLOCK_ACK to the aggregate of the other station, without a new channel access.")
+CTL_F(mac, rdg_rx, "count", "Aggregates that the other station sent in the reverse direction grant "
+      "that our BLOCK_ACK gave it.")
+CTL_F(mac, qos_queued_CLASS, "count", "MSDUs taken into the queues per traffic class, where CLASS is "
+      "'control', 'interactive', 'best-effort' or 'bulk'. One line per class is always printed.")
+CTL_F(mac, relay_tx, "count", "MSDUs that this client sent to the hotspot for relaying to another "
+      "client (client).")
+CTL_F(mac, relay_fwd, "count", "Relayed MSDUs that the hotspot queued for their final destination "
+      "(hotspot).")
+CTL_F(mac, relay_rx, "count", "Relayed MSDUs delivered at this station as their final destination.")
+CTL_F(mac, relay_drop, "count", "Relayed MSDUs that the hotspot did not forward: the destination is "
+      "not a client, the source is wrong or the queue refused it (hotspot).")
+CTL_F(mac, cope_tx, "count", "CODED bursts sent (hotspot). COPE is the network coding in which the "
+      "hotspot combines two relayed MSDUs for two clients in one CODED frame.")
+CTL_F(mac, cope_tx_native, "count", "MSDUs carried in the CODED bursts, two per burst (hotspot).")
+CTL_F(mac, cope_ack_split, "count", "CODED bursts that only one of the two receivers acknowledged, "
+      "so that the other MSDU is sent again on its own (hotspot).")
+CTL_F(mac, cope_rx, "count", "CODED frames received for this station (client).")
+CTL_F(mac, cope_rx_decoded, "count", "Of the CODED frames in cope_rx, those that this station "
+      "decoded (client).")
+CTL_F(mac, cope_rx_nokey, "count", "CODED frames that could not be decoded because the MSDU of "
+      "this station that they need was no longer kept, so they get no ACK and the hotspot sends "
+      "again (client).")
+CTL_F(mac, agg_posN_tx, "frames", "Frames of aggregates acknowledged or reported missing at position "
+      "N of their aggregate (0 is the first, 15 also counts all later positions). Printed only for "
+      "positions that were used.")
+CTL_F(mac, agg_posN_lost, "frames", "Of the frames in agg_posN_tx, those that the BLOCK_ACK reported "
+      "missing, so loss that grows with N shows a channel that changes during the aggregate.")
+CTL_F(mac, airtime_tx_s, "s", "Airtime of all transmissions of this station, the same value as "
+      "airtime_tx_samples in seconds.")
+CTL_F(mac, msdu_delay_s, "s", "Sum over the delivered unicast MSDUs of their time in the MAC, from "
+      "the queue to the acknowledgement of the last fragment, so its growth divided by that of "
+      "msdu_delivered is the mean MAC delay.")
+CTL_F(mac, tx_duty, "ratio", "Fraction of the time since the start of the sample stream during "
+      "which this station transmitted.")
+
+/* --------------------------------------------------------------- phy */
+CTL_SECTION(phy, "The PHY: profile and receiver options, frame counters, HARQ, carrier sense, "
+    "block counters and the CPU time per block. The command 'phy' prints it.")
+CTL_F(phy, name, "", "Name of the PHY profile in use.")
+CTL_F(phy, carrier_cancel, "0/1", "[phy] carrier_cancel: 1 when the receiver estimates the carrier "
+    "of the transmitter in each burst and removes it.")
+CTL_F(phy, warm_start, "0/1", "[phy] warm_start: 1 when the receiver of the 25 kHz linear profiles "
+    "starts the header training from a stored channel of an earlier good header.")
+CTL_F(phy, stream, "0/1", "phy_stream of the profile in use (experimental): 1 when a burst "
+    "goes to the radio in parts.")
+CTL_F(phy, capture_db, "dB", "[phy] capture_db (experimental): the receiver stops demodulating the "
+    "current burst when a new burst starts before it ends and is at least this many dB stronger. 0 "
+    "is off.")
+CTL_F(phy, low_if_hz, "Hz", "[phy] low_if_hz: distance of the signal from the LO. 0 is zero IF.")
+CTL_F(phy, rx_iq, "", "[phy] rx_iq: the receive I/Q correction, 'off', 'blind' (estimated from "
+    "the idle channel) or GAIN_DB:PHASE_DEG for fixed values.")
+CTL_F(phy, rx_iq_w_re, "", "Real part of the I/Q correction factor in use. It appears only when "
+    "the PHY runs behind the front end of fartd, that is, with a low IF or an I/Q correction.")
+CTL_F(phy, rx_iq_w_im, "", "Imaginary part of the I/Q correction factor in use, under the same "
+    "condition as rx_iq_w_re.")
+CTL_F(phy, rx_iq_image_db, "dB", "Estimated image rejection of the uncorrected receiver, derived "
+    "from the I/Q correction factor. A factor of 0 is reported as 200 dB.")
+CTL_F(phy, profile, "", "Number of the PHY profile in use, the same as status.phy_profile.")
+CTL_F(phy, symbol_rate, "Bd", "Symbol rate of the profile.")
+CTL_F(phy, raw_bit_rate, "bit/s", "Channel bit rate of the profile before the forward error "
+    "correction.")
+CTL_F(phy, max_frame_len, "bytes", "Largest MPDU that the profile carries.")
+CTL_F(phy, occupied_bw_hz, "Hz", "Approximate 99 % bandwidth of the profile.")
+CTL_F(phy, detected, "count", "Preamble detections of the receiver. Many detections with few "
+    "good frames point to noise or interference that looks like a preamble.")
+CTL_F(phy, header_errors, "count", "Bursts whose PHY header failed its CRC or version check.")
+CTL_F(phy, crc_ok, "count", "Frames received with a good CRC.")
+CTL_F(phy, crc_fail, "count", "Frames received with a bad CRC. Its share of crc_ok plus crc_fail "
+    "is the frame error rate of the link.")
+CTL_F(phy, too_long, "count", "Bursts whose header gives a length above the largest frame, "
+    "dropped.")
+CTL_F(phy, gaps, "count", "Resets of the synchronizer after a gap or a jump of the sample index "
+    "of the stream. Not counted when the front end runs elsewhere (backends linht-m33 and "
+    "virtual-split).")
+CTL_F(phy, captured, "count", "Open bursts given up for a stronger one (capture_db).")
+CTL_F(phy, code, "", "Forward error correction of the profile in use: 'ldpc' or 'conv' "
+    "(convolutional).")
+CTL_F(phy, harq, "0/1", "[phy] harq: 1 when the receiver keeps failed bursts and combines them "
+    "with their repetitions. The harq counters stay 0 while it is off.")
+CTL_F(phy, harq_stored, "count", "Failed bursts kept for combining.")
+CTL_F(phy, harq_combined, "count", "Decoder runs on a sum of a kept burst and its repetition.")
+CTL_F(phy, harq_recovered, "count", "Combined decoder runs that gave a frame with a good CRC, "
+    "frames that would be lost without HARQ.")
+CTL_F(phy, harq_freed, "count", "Kept bursts dropped because a later burst of their frame decoded "
+    "alone.")
+CTL_F(phy, harq_not_kept, "count", "Kept bursts younger than the protection time that gave their "
+    "place to a new one, because the store was full.")
+CTL_F(phy, harq_mismatch, "count", "Kept bursts that correlated with a failed burst, but not in "
+    "every part, so they belonged to another frame.")
+CTL_F(phy, harq_rx_rv, "", "LDPC bursts received with the redundancy versions 0, 1, 2 and 3, as "
+    "four counts separated by commas.")
+CTL_F(phy, harq_mem_bytes, "bytes", "Memory that the kept bursts and their tables use, in the "
+      "receiver and in the modulators of the other profiles of the group.")
+CTL_F(phy, power_dbfs, "dBFS", "Power of the last received block. It is -150 for a block that was "
+    "blanked while this station transmitted.")
+CTL_F(phy, noise_floor_dbfs, "dBFS", "Estimate of the noise floor from the blocks without a burst, "
+    "or nan before the first estimate.")
+CTL_F(phy, noise_floor_estimator, "", "[phy] cca_noise_floor: 'mean' (the mean noise power of the "
+    "idle blocks, the default) or 'min' (the lowest block of the last 1 to 2 s, kept for "
+    "comparison).")
+CTL_F(phy, cca_threshold_dbfs, "dBFS", "Threshold of the energy carrier sense. In the auto mode it "
+    "is the noise floor plus [phy] cca_margin_db, and nan until the first floor estimate.")
+CTL_F(phy, cca_mode, "", "'auto' when the threshold follows the noise floor, 'fixed' when [phy] "
+    "cca_threshold_dbfs gives a number.")
+CTL_F(phy, cca_min_busy_blocks, "blocks", "Consecutive blocks above the threshold that make the "
+    "channel busy, so that a short impulse does not count as a burst.")
+CTL_F(phy, cca_busy, "0/1", "Carrier sense of the last block: 1 when the energy detector or the "
+    "preamble detection of the PHY says busy.")
+CTL_F(phy, cca_energy_busy, "0/1", "The energy part of the carrier sense alone for the last block.")
+CTL_F(phy, blocks_cca_above, "count", "Blocks whose power was above the threshold.")
+CTL_F(phy, cca_short_runs, "count", "Runs of blocks above the threshold that ended before "
+    "cca_min_busy_blocks, that is, impulses that the carrier sense ignored. A growing value shows "
+    "impulse noise, such as from a switching regulator or a charger.")
+CTL_F(phy, blocks, "count", "Blocks of the radio stream that the station processed.")
+CTL_F(phy, blocks_blanked, "count", "Blocks whose receive samples were blanked, mostly while this "
+    "station transmitted.")
+CTL_F(phy, blocks_tx, "count", "Blocks that carried samples of a burst to the radio.")
+CTL_F(phy, blocks_cca_busy, "count", "Blocks in which the carrier sense was busy. Its share of "
+    "blocks is the channel occupancy that this station sees.")
+CTL_F(phy, bursts_tx, "count", "Bursts handed to the radio.")
+CTL_F(phy, bursts_late, "count", "Bursts that the radio started late, because the station needed "
+    "more time to make them than the backend allows.")
+CTL_F(phy, burst_late_max_us, "us", "Longest lateness of a burst start.")
+CTL_F(phy, rxq_overflow, "count", "Received frames dropped before the MAC, because more than 8 "
+    "closed in one block or a frame was longer than the profile allows.")
+CTL_F(phy, proc_avg_us, "us", "Mean wall clock time that the station loop needed per block: PHY, "
+    "MAC and transmitter. It must stay well below block_us.")
+CTL_F(phy, proc_max_us, "us", "Longest wall clock time of one block of the station loop.")
+CTL_F(phy, block_us, "us", "Duration of one block at the sample rate of the profile.")
+
+/* ------------------------------------------------------------ timing */
+CTL_SECTION(timing, "The MAC timing derived from the block length, the profile and [mac], in "
+    "microseconds, with the airtime of two typical frames. The command 'timing' prints it.")
+CTL_F(timing, known, "0/1", "Printed only as 0, and alone, while the block length is not yet "
+    "known and the MAC has no timing.")
+CTL_F(timing, block_us, "us", "Tick period of the MAC: one block.")
+CTL_F(timing, turnaround_us, "us", "Turnaround time T_ta of [mac] turnaround_us: the T/R switch "
+    "plus the latency of the transmit and receive pipelines.")
+CTL_F(timing, rx_latency_us, "us", "Receive latency T_rx of [mac] phy_rx_latency_us: from the end "
+    "of a burst to its delivery to the MAC, beyond the block.")
+CTL_F(timing, cca_us, "us", "Time that the carrier sense needs to see a burst.")
+CTL_F(timing, slot_us, "us", "Backoff slot: [mac] slot_us, or one block plus the turnaround and "
+    "the carrier sense time, rounded up to whole blocks.")
+CTL_F(timing, sifs_us, "us", "Time from the end of a frame to the earliest response: [mac] sifs_us, "
+    "or the turnaround time.")
+CTL_F(timing, resp_gap_us, "us", "Longest time from the end of a frame to the start of its "
+    "response.")
+CTL_F(timing, pifs_us, "us", "DIFS minus one slot, reserved for the access point.")
+CTL_F(timing, difs_us, "us", "Idle time before the backoff counts: [mac] difs_us, or SIFS plus the "
+    "receive latency, one block and one slot, rounded up to whole blocks.")
+CTL_F(timing, xifs_us, "us", "Idle time after the last frame of an exchange.")
+CTL_F(timing, eifs_us, "us", "Idle time after a frame with errors, equal to the ACK timeout.")
+CTL_F(timing, ack_air_us, "us", "Airtime of an ACK frame.")
+CTL_F(timing, cts_air_us, "us", "Airtime of a CTS frame.")
+CTL_F(timing, ack_timeout_us, "us", "Wait for an ACK, counted from the end of this station's "
+    "burst.")
+CTL_F(timing, cts_timeout_us, "us", "Wait for a CTS, counted from the end of this station's burst.")
+CTL_F(timing, tx_watchdog_us, "us", "TX watchdog: [safety] tx_watchdog_ms, or the longest burst of "
+    "the MAC plus 10 %. A longer burst is not sent.")
+CTL_F(timing, data_air_ping_us, "us", "Airtime of a DATA frame that carries an IPv4 echo request "
+    "with 56 data bytes (84 bytes of IP), for an estimate of the ping time.")
+CTL_F(timing, cw_min, "", "Smallest contention window in slots.")
+CTL_F(timing, access, "", "Channel access of [mac] access: 'random' (random backoff after DIFS, "
+    "as in IEEE 802.11) or 'order' (the active stations send in their own slots in a fixed "
+    "order).")
+CTL_F(timing, access_wait_us, "us", "Mean wait of a new frame for the medium while other stations "
+    "contend: DIFS and half the contention window for random access, XIFS and half a round of "
+    "the active stations for ordered access.")
+CTL_F(timing, data_air_mtu_us, "us", "Airtime of a DATA frame with an MSDU of the size of the MTU.")
+
+/* --------------------------------------------------------------- net */
+CTL_SECTION(net, "Counters and state of the IP adapter, which moves IP datagrams between the TUN "
+            "interface of the kernel and the MAC, since fartd started. The lines are followed by the "
+            "lan lines and by the tables lan_prefix, lan_route, peer, peer6, route and ipnb.")
+CTL_F(net, tun_rx_pkts, "count", "Datagrams read from the TUN interface, which means from the "
+      "kernel towards the radio.")
+CTL_F(net, tun_rx_bytes, "bytes", "Bytes of the datagrams in tun_rx_pkts.")
+CTL_F(net, tun_tx_pkts, "count", "Datagrams written to the TUN interface, which means from the radio "
+      "to the kernel.")
+CTL_F(net, tun_tx_bytes, "bytes", "Bytes of the datagrams in tun_tx_pkts.")
+CTL_F(net, tun_rx_v6, "count", "Of the datagrams in tun_rx_pkts, the IPv6 ones.")
+CTL_F(net, tun_tx_v6, "count", "Of the datagrams in tun_tx_pkts, the IPv6 ones.")
+CTL_F(net, drop_not_ip, "count", "Datagrams from the kernel dropped because they have no valid IPv4 "
+      "or IPv6 header, or are IPv6 while IPv6 is off.")
+CTL_F(net, drop_no_route, "count", "Datagrams from the kernel dropped because no node address is "
+      "known for the destination and no gateway applies, so a growing value means a missing map "
+      "entry, route or association.")
+CTL_F(net, drop_multicast, "count", "Multicast datagrams from the kernel that are not sent on the "
+      "radio.")
+CTL_F(net, drop_too_long, "count", "Datagrams from the kernel longer than the largest MSDU of the "
+      "MAC, which points to an MTU of the interface that is too large.")
+CTL_F(net, drop_queue_full, "count", "Datagrams that the MAC refused because its queue was full.")
+CTL_F(net, drop_tun_write, "count", "Received datagrams that could not be written to the TUN "
+      "interface.")
+CTL_F(net, drop_no_tun, "count", "Received datagrams dropped because no TUN interface is open.")
+CTL_F(net, drop_unknown_pt, "count", "Received MSDUs with a payload type that no handler takes, and "
+      "test traffic MSDUs with a wrong header.")
+CTL_F(net, drop_nd, "count", "IPv6 neighbour discovery and MLD datagrams from the kernel not sent, "
+      "because the radio link does not need them ([net] nd_filter).")
+CTL_F(net, nd_passed, "count", "IPv6 neighbour discovery and MLD datagrams sent on the radio because "
+      "[net] nd_filter is off, which is meant for measurements only.")
+CTL_F(net, drop_bad_ip, "count", "Received MSDUs whose content is not a valid datagram of the IP "
+      "version of their payload type, or IPv6 while IPv6 is off.")
+CTL_F(net, via_gateway, "count", "Datagrams sent to the gateway node because their destination is "
+      "not on the radio link: the hotspot for IPv4 on a client, the IPv6 gateway for IPv6.")
+CTL_F(net, claim_refused, "count", "Claims of an IPv4 address in a HELLO, or of the unique local "
+      "prefix of a callsign, that were refused because the address belongs to a verified station, "
+      "to a client with a lease, to the gateway or to a static entry or route. A growing value "
+      "means that a station announces the address of another one.")
+CTL_F(net, claim_outside, "count", "Claims of an IPv4 address in a HELLO that got no map entry, "
+      "because the address is not a unicast address of the subnet of the radio link and no route "
+      "through that station covers it.")
+CTL_F(net, drop_src, "count", "Received datagrams dropped because their source address is one of "
+      "this station, or belongs to a verified station, a lease, the gateway, a static entry or a "
+      "route, and the sender is another station. A hotspot also drops a datagram of a client whose "
+      "source address no entry gives to that client: its lease, its HELLO, its delegated prefix, "
+      "or a static entry [net] peer for a network behind it.")
+CTL_F(net, accept_overlap, "count", "Client: IPv4 subnets of an ACCEPT that were not put on the radio "
+      "interface because they overlap the network of another interface of the host.")
+CTL_F(net, hc_tx, "count", "MSDUs sent with FART-HC, the header compression of the IP adapter.")
+CTL_F(net, hc_tx_plain, "count", "MSDUs sent uncompressed although the destination takes FART-HC, "
+      "because the format cannot carry that datagram.")
+CTL_F(net, hc_tx_saved, "bytes", "Header bytes saved by FART-HC on the MSDUs in hc_tx.")
+CTL_F(net, hc_rx, "count", "Received FART-HC MSDUs that were rebuilt into a datagram.")
+CTL_F(net, hc_bad, "count", "Rebuilt datagrams dropped because the transport checksum was wrong, "
+      "which happens with a stale address map, another radio prefix or a datagram damaged before "
+      "the radio hop.")
+CTL_F(net, hc_err, "count", "Received FART-HC MSDUs that could not be rebuilt and were dropped.")
+CTL_F(net, tun_class_CLASS, "count", "Datagrams handed to the MAC per traffic class, where CLASS is "
+      "'control', 'interactive', 'best-effort' or 'bulk'. Without [mac] qos every datagram counts "
+      "as best-effort.")
+CTL_F(net, qos_flows, "count", "Flows in the flow table of the traffic classes that had a datagram "
+      "in the last 30 s. A flow is one pair of addresses with the protocol and the ports, or with "
+      "the IPv6 flow label, and all its datagrams have one class.")
+CTL_F(net, qos_flows_new, "count", "Flows that the traffic classes started, each with the class of "
+      "its first datagram.")
+CTL_F(net, qos_flows_evicted, "count", "Flows pushed out of the full flow table while they were still "
+      "active. Their next datagram starts a new flow.")
+CTL_F(net, qos_flows_demoted, "count", "Interactive flows moved to best effort, because the control "
+      "and interactive classes used more than half of the airtime while other traffic waited.")
+CTL_F(net, qos_flows_promoted, "count", "Demoted flows moved back to interactive, because their own "
+      "airtime share stayed below half of the limit of the interactive classes (a quarter of the "
+      "airtime by default) for 5 s.")
+CTL_F(net, hc, "0/1", "1 when FART-HC is on for the PHY profile in use ([net] hc, where 'auto' "
+      "takes the setting of the profile).")
+CTL_F(net, ipv6, "0/1", "1 when IPv6 is on ([net] ipv6 is not 'off').")
+CTL_F(net, ipv6_prefix, "", "The /64 prefix of the radio link, from [net] ipv6 or, on an associated "
+      "client, from the IPv6 pool of the hotspot, and '-' when there is none.")
+CTL_F(net, ipv6_ll, "", "Link-local IPv6 address that fartd set on the TUN interface, made from the "
+      "node address, and '-' when it set none.")
+CTL_F(net, ipv6_addr, "", "IPv6 address in ipv6_prefix that fartd set on the TUN interface, made "
+      "from the node address, and '-' when it set none.")
+CTL_F(net, ipv6_gateway, "hex", "Node that gets the IPv6 datagrams for destinations off the radio "
+      "link: [net] ipv6_gateway, or the hotspot on an associated client, and 0x0000 for none.")
+CTL_F(net, ula, "", "The unique local IPv6 prefix of this station's callsign (a /48 that every "
+      "station computes from the callsign), and '-' when [net] ula or IPv6 is off or the station "
+      "has no callsign.")
+CTL_F(net, delegated, "", "Client: the IPv6 prefix that the hotspot gave to the network behind this "
+      "station, and '-' when there is none.")
+
+CTL_SECTION(lan, "The wired network behind the station ([lan] interface), for which fartd is the "
+            "IPv6 router and sends router advertisements. Printed with the command net, and only the "
+            "line lan.interface when the wired network is off.")
+CTL_F(lan, interface, "", "Name of the wired interface, and '-' when the wired network is off.")
+CTL_F(lan, ra_tx, "count", "Router advertisements sent on the wired interface.")
+CTL_F(lan, rs_rx, "count", "Router solicitations received from hosts on the wired interface.")
+CTL_F(lan, default_route, "s", "Router lifetime in the advertisement, the time for which the hosts "
+      "use this station as their default router, and 0 when it offers no default route.")
+
+CTL_TABLE(lan_prefix, "One row per prefix in the router advertisement on the wired network: the "
+          "unique local prefix of the callsign, a prefix of the configuration or one delegated by "
+          "the hotspot. Printed only when the wired network is on.")
+CTL_C(lan_prefix, prefix, "", "The prefix as PREFIX/LEN.")
+CTL_C(lan_prefix, valid, "s", "Valid lifetime of the prefix for the hosts.")
+CTL_C(lan_prefix, preferred, "s", "Preferred lifetime of the prefix, and 0 for a prefix that is "
+      "going away, which the hosts then stop using for new connections.")
+
+CTL_TABLE(lan_route, "One row per route in the router advertisement on the wired network: fc00::/7 "
+          "for the unique local prefixes of all stations, and the IPv6 pool of the hotspot. Printed "
+          "only when the wired network is on.")
+CTL_C(lan_route, prefix, "", "The routed prefix as PREFIX/LEN.")
+CTL_C(lan_route, lifetime, "s", "Lifetime of the route, and 0 for a route that is withdrawn.")
+
+CTL_SECTION(uplink, "Where the station forwards IP datagrams to: the uplink of a hotspot "
+            "([uplink]) or, on a client with [lan] ipv4 = nat, the radio link for the hosts of "
+            "its wired network. The command uplink prints it, and only the line uplink.state "
+            "for a station that forwards nothing.")
+CTL_F(uplink, state, "", "'off' (no uplink and no NAT configured), 'waiting' (an interface is "
+      "missing or down, or the client has no IPv4 address from its hotspot), 'starting' (the "
+      "program of [net] netfilter_cmd runs), 'up' (forwarding), or 'failed' (the program failed, "
+      "the next try is in 30 s).")
+CTL_F(uplink, state_s, "s", "Seconds since the state changed.")
+CTL_F(uplink, interface, "", "The outer interface: the uplink of a hotspot (with [uplink] "
+      "interface = auto the one found last), the radio link of a client, and '-' before the "
+      "first start.")
+CTL_F(uplink, inner, "", "The inner interface: the radio link of a hotspot, the wired network of "
+      "a client, and '-' before the first start.")
+CTL_F(uplink, ipv4, "", "'routed', 'nat' or 'off', from [uplink] ipv4, and 'nat' on a client.")
+CTL_F(uplink, ipv6, "", "'routed' or 'off', from [uplink] ipv6, and 'off' on a client.")
+CTL_F(uplink, cmd_runs, "count", "Runs of the program of [net] netfilter_cmd, start and stop.")
+CTL_F(uplink, cmd_fails, "count", "Runs of the program that ended with a status other than 0, "
+      "were killed after 10 s or could not be started.")
+CTL_F(uplink, cmd_status, "", "Exit status of the last run of the program, 3 for a host without "
+      "nft or nf_tables, 128 for a killed program, and '-' before the first run.")
+
+CTL_TABLE(peer, "One row per IPv4 address in the IPv4 map, which tells the IP adapter the node "
+          "address of an IPv4 destination on the radio link.")
+CTL_C(peer, ipv4, "", "The IPv4 address.")
+CTL_C(peer, addr, "hex", "Node address that receives the datagrams for this address.")
+CTL_C(peer, source, "", "Origin of the entry: 'static' (configuration or the command peer) or "
+      "'hello' (learned at run time, from a HELLO or from an association).")
+
+CTL_TABLE(peer6, "One row per IPv6 prefix of the IPv6 map that is not a route: a static entry, or "
+          "the prefix that a hotspot gave to a client.")
+CTL_C(peer6, prefix, "", "The prefix as PREFIX/LEN.")
+CTL_C(peer6, addr, "hex", "Node address that receives the datagrams for this prefix.")
+CTL_C(peer6, source, "", "Origin of the entry: 'static' (configuration or the command peer) or "
+      "'client' (prefix leased to a client of this hotspot).")
+
+CTL_TABLE(route, "One row per prefix that goes to a node: the IPv4 prefixes of the map (a single "
+          "address only when it was added as a route) and the IPv6 routes. Printed by net and by "
+          "the command route.")
+CTL_C(route, prefix, "", "The prefix as A.B.C.D/LEN or PREFIX/LEN.")
+CTL_C(route, addr, "hex", "Node address that receives the datagrams for this prefix.")
+CTL_C(route, source, "", "Origin of the entry: 'static' (configuration or the command peer), "
+      "'route' (added with route add, and for IPv6 also the /48 of the callsign of a neighbour) or "
+      "'hello' (learned, IPv4 only).")
+
+CTL_TABLE(ipnb, "One row per station that the IP adapter knows, from its HELLO, its association or "
+          "its FART-HC frames.")
+CTL_C(ipnb, addr, "hex", "Node address of the station.")
+CTL_C(ipnb, ipv4, "", "IPv4 address that the station announced or got from the hotspot, and "
+      "0.0.0.0 for none.")
+CTL_C(ipnb, hc, "0/1", "1 when the station takes FART-HC compressed MSDUs.")
+
+/* ------------------------------------------------------------- assoc */
+CTL_SECTION(assoc, "Hotspot mode: on a client the association with its hotspot, on a hotspot its "
+            "clients, and on every station the networks it hears. A peer prints only assoc.role "
+            "and the networks.")
+CTL_F(assoc, role, "", "Role of the station: 'peer', 'client' or 'hotspot'.")
+CTL_F(assoc, state, "", "Client: state of the association, 'off', 'scan' (waits for a BEACON it "
+      "accepts), 'joining' (JOIN sent, no answer yet), 'associated' (has a lease) or 'rejected' "
+      "(got a REJECT and tries again after a wait).")
+CTL_F(assoc, hotspot, "hex", "Client: node address of the hotspot, and 0x0000 while scanning.")
+CTL_F(assoc, hotspot_callsign, "", "Client: callsign of the hotspot, and '-' when none is known.")
+CTL_F(assoc, hotspot_auth, "", "Client: result of the signature check of the hotspot: 'verified', "
+      "'unknown-key' or 'unsigned'.")
+CTL_F(assoc, network_name, "", "Client: name of the network from the BEACON of the hotspot. Hotspot: "
+      "its own name from [hotspot] network_name. '-' when there is none.")
+CTL_F(assoc, network_want, "", "Client: the network that the client joins, from [client] network "
+      "or the last command 'network': 'any' or a name.")
+CTL_F(assoc, closed, "0/1", "1 for a closed network that takes only signed JOIN requests of known "
+      "keys. Client: as the BEACON of the hotspot says. Hotspot: its own policy is 'require'.")
+CTL_F(assoc, uplink, "0/1", "Client: the flag UPLINK of the last BEACON of the hotspot, 1 while the "
+      "hotspot forwards the datagrams of its clients to another network. Hotspot: its own flag.")
+CTL_F(assoc, join_attempts, "count", "Client: JOIN requests sent since the last scan, so a growing "
+      "value means that the hotspot does not answer or does not hear us.")
+CTL_F(assoc, reject_reason, "", "Client: reason of the last REJECT, one of 'none', 'unknown-key', "
+      "'bad-signature', 'pool-exhausted', 'policy', 'stale-challenge', 'not-signed', 'bad-request', "
+      "'clock', 'address-in-use' or 'unknown'.")
+CTL_F(assoc, lease_s, "s", "Client: lease time of the last ACCEPT, and 0 when not associated.")
+CTL_F(assoc, lease_left_s, "s", "Client: time until the lease runs out, and 0 when not associated.")
+CTL_F(assoc, ipv4, "", "Client: IPv4 address and prefix length from the hotspot as A.B.C.D/LEN, and "
+      "'-' when not associated or none was given.")
+CTL_F(assoc, gateway, "", "Client: IPv4 gateway from the hotspot, and '-' when not associated or "
+      "none was given.")
+CTL_F(assoc, ipv6, "", "Client: IPv6 prefix from the hotspot as PREFIX/LEN, and '-' when not "
+      "associated or none was given.")
+CTL_F(assoc, dtn_ipn, "", "Client: DTN node number from the hotspot as ipn:N.0, and '-' when not "
+      "associated or none was given.")
+CTL_F(assoc, dtn_eid, "", "Client: DTN name from the hotspot, and '-' when not associated or none "
+      "was given.")
+CTL_F(assoc, dns, "", "Client: IPv4 DNS servers from the ACCEPT, separated by commas. fartd does not "
+      "configure the resolver of the system with them. Hotspot: what it gives, from [hotspot] dns. "
+      "'-' for none.")
+CTL_F(assoc, dns6, "", "The same for the IPv6 DNS servers.")
+CTL_F(assoc, open, "0/1", "Hotspot: [hotspot] open, 1 when any station with a callsign can join.")
+CTL_F(assoc, associated, "count", "Client: associations made since the start.")
+CTL_F(assoc, disassociated, "count", "Client: associations that ended, so a value that grows with "
+      "associated shows an unstable link to the hotspot.")
+CTL_F(assoc, rejected, "count", "Client: REJECT answers received for our JOIN.")
+CTL_F(assoc, accept_out_of_range, "count", "Client: address fields of an ACCEPT that were not taken "
+      "because no hotspot may give them: an IPv4 prefix shorter than /16, an IPv6 pool shorter than "
+      "/32, a client prefix shorter than /48, an address that is not unicast, a gateway outside the "
+      "given subnet or equal to the given address, DNS servers beyond the 3 IPv4 or 2 IPv6 that a "
+      "client keeps, or a field too short for its content.")
+CTL_F(assoc, via_gateway, "count", "Client: datagrams sent to the gateway, the same counter as "
+      "net.via_gateway.")
+CTL_F(assoc, clients, "count", "Hotspot: clients with an active lease.")
+CTL_F(assoc, slots_used, "count", "Hotspot: client slots in use, also those whose lease is over and "
+      "that keep their addresses for the return of the client.")
+CTL_F(assoc, join_rate_limited, "count", "Hotspot: JOIN requests not processed or REJECT answers not "
+      "sent because of the rate limit, which grows when many stations try to join at once.")
+
+CTL_TABLE(client, "Hotspot: one row per client slot, active or kept for the return of the client.")
+CTL_C(client, addr, "hex", "Node address of the client.")
+CTL_C(client, callsign, "", "Callsign of the client.")
+CTL_C(client, auth, "", "Result of the signature check of its JOIN: 'verified', 'unknown-key' or "
+      "'unsigned'.")
+CTL_C(client, key, "hex", "Key ID of the client (first 8 bytes of its public key), and '-' when it "
+      "is not verified.")
+CTL_C(client, active, "0/1", "1 while the lease of the client runs, 0 when it is over and the slot "
+      "only keeps the addresses.")
+CTL_C(client, present, "0/1", "1 when the client has a lease and the hotspot heard it within the "
+      "presence timeout ([hotspot] presence_timeout_ms).")
+CTL_C(client, lease_left_s, "s", "Time until the lease of the client runs out, and 0 when it is not "
+      "active.")
+CTL_C(client, ipv4, "", "IPv4 address and prefix length given to the client as A.B.C.D/LEN, and "
+      "'-' for none.")
+CTL_C(client, ipv6, "", "IPv6 prefix given to the client as PREFIX/LEN, and '-' for none.")
+CTL_C(client, dtn_ipn, "", "DTN node number given to the client as ipn:N.0, and '-' for none.")
+CTL_C(client, dtn_eid, "", "DTN name given to the client, and '-' for none.")
+
+CTL_TABLE(network, "One row per network heard: a hotspot whose BEACON passed the authentication "
+          "policy within the neighbour timeout.")
+CTL_C(network, addr, "hex", "Node address of the hotspot.")
+CTL_C(network, callsign, "", "Callsign of the hotspot, and '-' when its BEACON had none.")
+CTL_C(network, name, "", "Name of the network from the BEACON, and '-' for an empty name.")
+CTL_C(network, closed, "0/1", "The flag CLOSED of the BEACON: a JOIN needs a verified key.")
+CTL_C(network, uplink, "0/1", "The flag UPLINK of the BEACON: the hotspot forwards the datagrams of "
+      "its clients to another network.")
+CTL_C(network, offer, "", "What the hotspot assigns, separated by commas: ipv4, ipv6, ipn and dtn, "
+      "and '-' for nothing.")
+CTL_C(network, auth, "", "Result of the signature check of the last BEACON, as neighbour.auth.")
+CTL_C(network, key_state, "", "State of the key of the hotspot in the known-keys file, as "
+      "neighbour.key_state.")
+CTL_C(network, key_hotspot, "0/1", "1 when the key of the hotspot is verified and has the mark "
+      "hotspot, which a client prefers when it chooses a network.")
+CTL_C(network, fp, "", "Fingerprint of the key of the hotspot, and '-' when it is not known.")
+CTL_C(network, rssi_dbfs, "dBFS", "Received power of the last BEACON.")
+CTL_C(network, snr_db, "dB", "Signal to noise ratio of the last BEACON.")
+CTL_C(network, age_s, "s", "Time since the last BEACON of the hotspot.")
+CTL_C(network, selected, "0/1", "Client: 1 for the network that the client joins or joined.")
+CTL_C(network, reject, "", "Reason of the last REJECT of this hotspot to this client, as "
+      "assoc.reject_reason, and 'none' when there was none.")
+
+/* -------------------------------------------------------------- auth */
+CTL_SECTION(auth, "Signed control frames (HELLO, BEACON, LEAVE, JOIN, ACCEPT and REJECT): the "
+            "policy, this station's key and the results of the signature checks since fartd "
+            "started.")
+CTL_F(auth, mode, "", "Policy for the control frames of other stations from [auth] mode: 'off' (no "
+      "check), 'verify-if-known' (a signature of a known key must be good) or 'require' (only good "
+      "signatures of known keys pass).")
+CTL_F(auth, sign, "0/1", "1 when this station signs its control frames ([auth] sign).")
+CTL_F(auth, key_id, "hex", "Key ID of this station's key, the first 8 bytes of the public key as "
+      "16 hex digits, and '-' when the station has no key.")
+CTL_F(auth, known_keys, "count", "Keys in the known-keys database, the sum of keys_verified, "
+      "keys_heard and keys_denied.")
+CTL_F(auth, fp, "", "Fingerprint of this station's public key, which the operators compare over "
+      "another channel before they confirm the key. A '-' means that the station has no key.")
+CTL_F(auth, pub, "hex", "This station's public key as 64 hex digits, and '-' when the station has "
+    "no key.")
+CTL_F(auth, keys_verified, "count", "Keys that the operator confirmed or that came with the file.")
+CTL_F(auth, keys_heard, "count", "Keys that were heard on the air and that nobody confirmed yet.")
+CTL_F(auth, keys_denied, "count", "Keys with the deny mark.")
+CTL_F(auth, strangers, "count", "Stations now in the list of strangers, the stations that the policy "
+      "keeps out (see the stranger rows of the command keys).")
+CTL_F(auth, enroll, "0/1", "1 when the station asks unknown stations for their public key so that the "
+      "operator can accept it ([auth] enroll).")
+CTL_F(auth, known_keys_file, "", "Path of the known-keys file ([auth] known_keys), and '-' for none.")
+CTL_F(auth, auth_ok, "count", "Control frames with a good signature of a known key.")
+CTL_F(auth, auth_bad_sig, "count", "Control frames with an invalid signature, a good signature "
+      "made with the key of another callsign, or a PUBKEY TLV whose length is wrong or whose key "
+      "does not match the key ID of the signature. If the count grows, look at the stranger list.")
+CTL_F(auth, auth_unknown_key, "count", "Signed control frames whose key is not in the database.")
+CTL_F(auth, auth_denied, "count", "Control frames signed with a key that has the deny mark.")
+CTL_F(auth, auth_replay, "count", "Control frames whose signature counter was not above the last one "
+      "of that key, which means a repeated or replayed frame.")
+CTL_F(auth, auth_stale, "count", "Control frames whose signature time was too far from our clock, "
+      "which points to a wrong clock at one of the two stations.")
+CTL_F(auth, auth_malformed, "count", "Control frames with a broken authentication field or an unknown "
+      "signature algorithm.")
+CTL_F(auth, auth_drop, "count", "Control frames dropped by the policy, JOIN requests refused by it "
+      "included.")
+CTL_F(auth, auth_pin_callsign, "count", "Frames dropped because they claimed the callsign of a "
+      "verified key without a good signature of that key: no signature, or another key. If the "
+      "count grows, somebody uses the callsign of a verified station, or that station has a new "
+      "key.")
+CTL_F(auth, auth_pin_key, "count", "Control frames dropped because they carried a good signature of "
+      "a verified key and claimed another callsign than the one of the key.")
+CTL_F(auth, auth_pin_addr, "count", "Frames dropped because they came from the node address of a "
+      "verified station and that station did not sign them, or their callsign field named another "
+      "station.")
+CTL_F(auth, sign_fail, "count", "Control frames of this station not sent because signing them "
+    "failed.")
+CTL_F(auth, key_req_tx, "count", "Requests for the public key of another station that this station "
+      "sent.")
+CTL_F(auth, key_req_rx, "count", "Requests of other stations for our public key.")
+CTL_F(auth, pubkey_tx, "count", "Frames sent with our public key in them.")
+CTL_F(auth, pubkey_rx, "count", "Public keys of strangers received that fit the signature of their "
+      "frame.")
+CTL_F(auth, last_fail_addr, "hex", "Node address of the last station whose control frame did not "
+      "pass the policy, and 0x0000 when none failed.")
+CTL_F(auth, last_pin_why, "", "What the last frame that broke the pin of a verified station did: "
+      "'callsign' (see auth_pin_callsign), 'key' (auth_pin_key) or 'address' (auth_pin_addr), and "
+      "'-' when there was none.")
+CTL_F(auth, last_pin_addr, "hex", "Source address of that frame, and 0x0000 when there was none.")
+CTL_F(auth, last_pin_callsign, "", "Callsign that the frame claimed, and '-' for none.")
+CTL_F(auth, last_pin_station, "", "Callsign of the verified station whose callsign, key or address "
+      "the frame used, and '-' when there was none.")
+CTL_F(auth, last_pin_age_s, "s", "Time since that frame, and -1 when there was none.")
+
+/* -------------------------------------------------------------- keys */
+CTL_TABLE(key, "One row per key in the known-keys database, printed by the command keys and after "
+          "keys reload, trust, deny and forget.")
+CTL_C(key, callsign, "", "Callsign of the key, in upper case.")
+CTL_C(key, fp, "", "Fingerprint of the public key.")
+CTL_C(key, state, "", "State of the key: 'verified' (the operator confirmed it, or it came with the "
+      "file), 'heard' (it was on the air and nobody confirmed it) or 'denied'.")
+CTL_C(key, hotspot, "0/1", "1 when the key may sign BEACON, ACCEPT and REJECT frames, which means "
+      "that it may act as a hotspot.")
+CTL_C(key, since, "s", "Time at which the key came into the file, in seconds since 1970 (Unix time), "
+      "and 0 when the file does not say.")
+CTL_C(key, present, "0/1", "1 when a neighbour or a stranger now on the channel uses this key.")
+CTL_C(key, id, "hex", "Key ID, the first 8 bytes of the public key as 16 hex digits.")
+CTL_C(key, pub, "hex", "Public key as 64 hex digits.")
+
+CTL_TABLE(stranger, "One row per stranger, a station that the policy keeps out or that is not "
+          "verified, with the reason. A row leaves the list after 600 s of silence, when a frame of "
+          "the station passes the check, or when the key database changes.")
+CTL_C(stranger, addr, "hex", "Node address of the stranger.")
+CTL_C(stranger, callsign, "", "Callsign from its frame, and '-' for none.")
+CTL_C(stranger, why, "", "Reason: 'unsigned' (no signature), 'unknown-key' (signed with a key that is "
+      "not known), 'denied' (the key has the deny mark), 'bad-signature' (wrong signature, or the "
+      "callsign is not the one of the key), 'clock' (signature time too far from our clock) or "
+      "'not-hotspot' (BEACON of a known key without the hotspot mark).")
+CTL_C(stranger, fp, "", "Fingerprint of the public key that the stranger showed with a good signature, "
+      "the value to compare before trust, and '-' when it showed none.")
+CTL_C(stranger, id, "hex", "Key ID of the signature of its frame, and '-' when the frame was "
+    "unsigned.")
+CTL_C(stranger, passes, "0/1", "1 when its frames pass the policy 'verify-if-known', which means that "
+      "the station is also a neighbour.")
+CTL_C(stranger, key_changed, "0/1", "1 when another key is known for its callsign, so the station "
+      "uses a new or a foreign key.")
+CTL_C(stranger, hotspot, "0/1", "1 when its last frame was a BEACON.")
+CTL_C(stranger, joined, "0/1", "Hotspot: 1 when the stranger sent a JOIN.")
+CTL_C(stranger, asked_key_age_s, "s", "Time since the stranger asked for our public key, and -1 when "
+      "it never asked.")
+CTL_C(stranger, age_s, "s", "Time since the last frame of the stranger.")
+CTL_C(stranger, rssi_dbfs, "dBFS", "Received power of its last frame, as the PHY measured it over the "
+      "burst.")
+CTL_C(stranger, snr_db, "dB", "Signal to noise ratio of its last frame.")
+CTL_C(stranger, frames, "count", "Frames of the stranger counted since it came into the list.")
+
+/* -------------------------------------------------------------- wake */
+CTL_SECTION(wake, "The silent hotspot and the probing of a client. A hotspot shows its BEACON "
+    "mode, its state and its counters, a client shows its probes, and a peer shows nothing.")
+CTL_F(wake, mode, "", "Hotspot only. BEACON mode of [hotspot]: 'periodic' (a BEACON every beacon "
+    "interval), 'silent' (no BEACON while no client is present) or 'silent-id' (silent, plus an "
+    "identification BEACON every id_interval_s).")
+CTL_F(wake, state, "", "Hotspot only. State now: 'periodic', 'silent' or 'awake' (a client is "
+    "present, so the periodic BEACON runs).")
+CTL_F(wake, state_age_s, "s", "Hotspot only. Seconds of station time since the state last changed. "
+    "In the periodic mode the state never changes, so the value counts from the start.")
+CTL_F(wake, clients_present, "", "Hotspot only. Clients with a lease that were heard within the "
+    "presence timeout ([hotspot] presence_timeout_ms, or one derived from their HELLO interval).")
+CTL_F(wake, clients_active, "", "Hotspot only. Clients whose lease runs, heard recently or not.")
+CTL_F(wake, wakes, "count", "Hotspot only. Changes from silent to awake, that is, times a client "
+    "came back.")
+CTL_F(wake, sleeps, "count", "Hotspot only. Changes from awake to silent after the last client "
+    "went quiet.")
+CTL_F(wake, probes_rx, "count", "Hotspot only. Probes heard: HELLO frames of clients that ask a "
+    "hotspot to answer.")
+CTL_F(wake, tx_beacon_periodic, "count", "Hotspot only. BEACON frames sent on the periodic "
+    "schedule.")
+CTL_F(wake, tx_beacon_reply, "count", "Hotspot only. BEACON frames sent as an answer to a probe "
+    "or to a station that was heard again.")
+CTL_F(wake, tx_beacon_id, "count", "Hotspot only. Identification BEACON frames of the mode "
+    "silent-id.")
+CTL_F(wake, silent_drop, "count", "Hotspot only. MSDUs refused or dropped from the queue while the "
+    "hotspot was silent, because no client was present to take them.")
+CTL_F(wake, probing, "0/1", "Client only. 1 while the client probes: while it scans, while it "
+    "hears no BEACON of its hotspot, or when its renewal is due without a fresh challenge.")
+CTL_F(wake, probe_interval_ms, "ms", "For a client, the interval after the last probe. The first "
+    "probe goes within 1 s, the next ones after 2, 4, 8 s and so on up to [client] scan_max_ms, "
+    "each with a random spread of 25 %. It is 0 before the first probe of a probing period.")
+CTL_F(wake, probes_tx, "count", "Probes that the client sent since fartd started.")
+
+/* ----------------------------------------------------------- monitor */
+CTL_SECTION(monitor, "The Wireshark monitor, which sends a copy of every received burst and every "
+            "sent MPDU as a UDP datagram ([monitor] monitor_udp). The counters are sums over all "
+            "destinations since fartd started.")
+CTL_F(monitor, udp, "", "Destinations as in [monitor] monitor_udp (host:port, up to 4 separated by "
+      "commas), and 'off' when the monitor is off.")
+CTL_F(monitor, destinations, "count", "Number of open monitor destinations.")
+CTL_F(monitor, sent, "count", "Monitor records handed to the kernel.")
+CTL_F(monitor, dropped, "count", "Monitor records lost because the socket buffer was full or the send "
+      "failed, so Wireshark shows a gap in the record numbers.")
+CTL_F(monitor, too_long, "count", "Frames not sent to the monitor because they are longer than "
+      "4096 bytes.")
+
+/* ------------------------------------------------------------ safety */
+CTL_SECTION(safety, "Transmitter inhibits, the TX watchdog and the CPU temperature. The command "
+    "'safety' prints it.")
+CTL_F(safety, tx_enable, "0/1", "Operator switch of the transmitter, from [safety] tx_enable and "
+    "'fartctl tx on' or 'off'. Unlike status.tx_enable it ignores the other inhibits.")
+CTL_F(safety, idle_inhibit, "0/1", "1 while the transmitter is inhibited because there was no "
+    "local traffic for idle_tx_timeout_s. The next local datagram ends it.")
+CTL_F(safety, idle_tx_timeout_s, "s", "[safety] idle_tx_timeout_s: time without local traffic after "
+    "which the transmitter is inhibited. 0 is off.")
+CTL_F(safety, tx_watchdog_ms, "ms", "TX watchdog: the longest keyed time, [safety] tx_watchdog_ms or "
+    "the longest burst of the MAC plus 10 %.")
+CTL_F(safety, wd_refused, "count", "Bursts not started because they are longer than the watchdog.")
+CTL_F(safety, txdc_blocked, "count", "Bursts held because the level in use has no TX DC pair "
+    "yet. The MAC tries again after the bootstrap of the online calibration.")
+CTL_F(safety, wd_trips, "count", "Bursts cut by the watchdog of the station loop. It should stay 0 "
+    "because every burst is checked before it starts.")
+CTL_F(safety, idle_inhibits, "count", "Times the idle timeout inhibited the transmitter.")
+CTL_F(safety, leave_sent, "count", "Times 'tx off' of an associated client sent all its LEAVE "
+    "frames before the transmitter went off.")
+CTL_F(safety, leave_cut, "count", "Times the transmitter went off before the last LEAVE frame of "
+    "'tx off' had left: the time limit was over (a busy channel), an inhibit came, or 'tx on' "
+    "came first.")
+CTL_F(safety, temp_inhibit, "0/1", "1 while the CPU temperature is above max_cpu_temp_c. The "
+    "transmitter comes back 5 degC below the limit.")
+CTL_F(safety, cpu_temp_c, "degC", "Last reading of the CPU temperature, or nan without a sensor.")
+CTL_F(safety, max_cpu_temp_c, "degC", "[safety] max_cpu_temp_c: the CPU temperature above which "
+    "the transmitter is inhibited. 0 or less is no limit.")
+CTL_F(safety, temp_inhibits, "count", "Times the CPU temperature inhibited the transmitter.")
+
+/* ------------------------------------------------------------- radio */
+CTL_SECTION(radio, "The radio backend: frequency, attenuators, gains, the radio settings that "
+    "waited for a burst, and the counters and switch times of the backend. The command 'radio' "
+    "prints it. The backend counters appear for the alsa backend only, and they count from the last opening of the stream.")
+CTL_F(radio, backend, "", "Radio backend from [radio] backend, for example 'virtual', 'alsa', "
+    "'linht-hwd' or 'linht-m33'.")
+CTL_F(radio, active, "", "[radio] active: 'tx' (the radio counts as in use while the operator "
+    "switch of the transmitter is on) or 'always'.")
+CTL_F(radio, center_hz, "Hz", "Centre frequency of the channel, the same as status.rf_center_hz.")
+CTL_F(radio, freq_corr_hz, "Hz", "Frequency correction, the same as status.freq_corr_hz.")
+CTL_F(radio, att1_db, "dB", "First receive attenuator, as set by [radio] att1_db or 'atten'. It "
+    "is -1 when fartd has not set it.")
+CTL_F(radio, att2_db, "dB", "Second receive attenuator, as set by [radio] att2_db or 'atten'. It "
+    "is -1 when fartd has not set it.")
+CTL_F(radio, rx_lna_db, "dB", "Receive LNA gain set by 'rxgain', or -1 when it is as the RF path "
+    "helper started.")
+CTL_F(radio, rx_pga_db, "dB", "Receive PGA gain set by 'rxgain', or -1 when it is as the RF path "
+    "helper started.")
+CTL_F(radio, pa_allow, "0/1", "[txpower] pa_allow, the same as txpower.pa_allow.")
+CTL_F(radio, ctl_waits, "count", "Radio settings (txpower, atten, rxgain, freq) that "
+    "came during a burst and were done after it.")
+CTL_F(radio, ctl_wait_fails, "count", "Radio settings that waited longer than 1 s for the end of "
+    "the transmission and were not applied. A growing value means that the channel is busy with "
+    "bursts of this station for long times.")
+CTL_F(radio, ctl_wait_max_ms, "ms", "Longest wait of a radio setting for the end of a burst.")
+CTL_F(radio, tx_mixer_db, "dB", "TX mixer gain that the radio has. Only with a level table.")
+CTL_F(radio, tx_dac_db, "dB", "TX DAC gain that the radio has. Only with a level table.")
+CTL_F(radio, tx_gain_source, "", "Only with a level table. 'readback' when the RF path helper "
+    "reported the TX gains, 'table' when they are the values of the level table.")
+CTL_F(radio, periods, "count", "Backend alsa only. Loops of the I/O thread of the backend.")
+CTL_F(radio, rx_samples, "samples", "Samples received from the transceiver at the radio rate. "
+    "Backend alsa only.")
+CTL_F(radio, blocks, "count", "Blocks that the backend delivered to the station. Backend alsa only.")
+CTL_F(radio, blocks_blanked, "count", "Blocks that the backend marked blanked, mostly while this "
+    "station transmitted. Backend alsa only.")
+CTL_F(radio, overruns, "count", "Backend alsa only. Blocks dropped because the station did not "
+    "take them in time: when the RX ring is full, the backend drops all of it and the station "
+    "goes on with fresh samples, its clock behind by the dropped time. A burst that the station "
+    "was feeding at that moment is cut.")
+CTL_F(radio, xruns, "count", "Backend alsa only. ALSA overruns or underruns, after which both "
+    "streams start again. Each one is a gap in the reception.")
+CTL_F(radio, tx_bursts, "count", "Backend alsa only. Bursts that the backend sent.")
+CTL_F(radio, tx_samples, "samples", "Burst samples sent at the radio rate. Backend alsa only.")
+CTL_F(radio, tx_late, "count", "Backend alsa only. Periods inside a burst without samples, that "
+    "is, gaps in the burst because the station supplied the samples too late.")
+CTL_F(radio, tx_dropped, "count", "Backend alsa only. TX blocks dropped because the queue was full "
+    "or the watchdog cut the burst.")
+CTL_F(radio, tx_wd_trips, "count", "Bursts cut by the watchdog of the backend because the radio was "
+    "keyed too long. Backend alsa only.")
+CTL_F(radio, rt, "0/1", "Backend alsa only. 1 when the I/O thread runs with real-time scheduling "
+    "(SCHED_FIFO).")
+CTL_F(radio, period_frames, "frames", "Backend alsa only. ALSA period at the radio rate. The build "
+    "fixes it as a time for its platform, which fartd --version prints.")
+CTL_F(radio, tx_buffer_frames, "frames", "Backend alsa only. Samples kept in the playback buffer.")
+CTL_F(radio, ctl_tx_us, "us", "Last duration of the switch of the RF path to transmit. 0 until "
+    "measured. Backends alsa (linht-hwd) and linht-m33.")
+CTL_F(radio, ctl_tx_max_us, "us", "Longest duration of the switch to transmit. Backends alsa "
+    "(linht-hwd) and linht-m33.")
+CTL_F(radio, ctl_rx_us, "us", "Last duration of the switch of the RF path back to receive. "
+    "Backends alsa (linht-hwd) and linht-m33.")
+CTL_F(radio, ctl_rx_max_us, "us", "Longest duration of the switch back to receive. Backends "
+    "alsa (linht-hwd) and linht-m33.")
+CTL_F(radio, key_us, "us", "For the backends alsa (linht-hwd) and linht-m33, the most recent "
+    "delay from the scheduled key time until the RF path is in transmit state.")
+CTL_F(radio, key_max_us, "us", "For the backends alsa (linht-hwd) and linht-m33, the longest "
+    "delay from the scheduled key time until the RF path is in transmit state.")
+CTL_F(radio, unkey_us, "us", "For the backends alsa (linht-hwd) and linht-m33, the most recent "
+    "delay from the scheduled unkey time until the RF path is in receive state.")
+CTL_F(radio, unkey_max_us, "us", "For the backends alsa (linht-hwd) and linht-m33, the longest "
+    "delay from the scheduled unkey time until the RF path is in receive state.")
+CTL_F(radio, blank_us, "us", "For the backends alsa (linht-hwd) and linht-m33, the most recent "
+    "time for which the receiver was blanked beyond the burst itself.")
+CTL_F(radio, blank_max_us, "us", "For the backends alsa (linht-hwd) and linht-m33, the longest "
+    "blanking beyond a burst.")
+CTL_F(radio, station_us, "us", "For the alsa backend, the most recent time from a ready receive "
+    "block until the station returns its transmit block.")
+CTL_F(radio, station_max_us, "us", "For the alsa backend, the longest time from a ready receive "
+    "block until the station returns its transmit block.")
+CTL_F(radio, station_first_us, "us", "For the alsa backend, the same time for the first block of a "
+    "burst, which includes the time spent modulating the burst.")
+CTL_F(radio, station_first_max_us, "us", "For the alsa backend, the longest time for the first "
+    "block of a burst.")
+CTL_F(radio, tx_late_pos, "frames", "For the alsa backend, the playback frames (PCM frames, one "
+    "per sample) of the burst sent before the most recent gap counted in tx_late.")
+CTL_F(radio, loop_max_us, "us", "Backend alsa only. Longest time between two loops of the I/O "
+    "thread.")
+CTL_F(radio, tx_fill_min, "frames", "Backend alsa only. Lowest fill of the playback buffer after a "
+    "write during a burst. The level is read only around a burst, so it is 0 until the first one.")
+CTL_F(radio, tx_fill_max, "frames", "Backend alsa only. Highest fill of the playback buffer after a "
+    "write during a burst.")
+CTL_F(radio, rx_backlog_max, "frames", "Backend alsa only. Most capture samples that waited before "
+    "a read.")
+CTL_F(radio, stream_retries, "", "Backend alsa only. New set-ups of the transceiver at the last "
+    "opening of the stream, because the first DC estimate was near full scale.")
+CTL_F(radio, stream_broken, "count", "Backend alsa only. Times the receive DC went near full scale, "
+    "which means that the I2S frame of the stream is broken and fartd sets the transceiver up "
+    "again.")
+CTL_F(radio, measured_rate, "Hz", "Sample rate of the receive stream measured against the system "
+    "clock, in samples per second. Backend alsa only, 0 until it is measured.")
+CTL_F(radio, dc_i, "", "I part of the DC estimate of the receiver, full scale 1. Backend alsa only.")
+CTL_F(radio, dc_q, "", "Q part of the DC estimate of the receiver, full scale 1. Backend alsa only.")
+CTL_F(radio, fe_blocks, "count", "Backends virtual-split and linht-m33. Block records of the "
+    "front end.")
+CTL_F(radio, fe_events, "count", "Backends virtual-split and linht-m33. Events of the receiver "
+    "front end that reached the PHY of fartd.")
+CTL_F(radio, fe_event_bytes, "bytes", "Backends virtual-split and linht-m33. Data of these "
+    "events.")
+CTL_F(radio, fe_rows, "count", "Backends virtual-split and linht-m33. Spectrum rows of the front "
+    "end for the carrier test of the busy detector.")
+CTL_F(radio, fe_sample_blocks, "count", "Backends virtual-split and linht-m33. Blocks that came "
+    "with their samples, because a waterfall, a recording or the I/Q tap needed them.")
+CTL_F(radio, fe_tx_bursts, "count", "Backends virtual-split and linht-m33. Bursts handed to the "
+    "front end.")
+CTL_F(radio, fe_tx_done, "count", "Backends virtual-split and linht-m33. Bursts that the front "
+    "end reported as over (TXDONE).")
+CTL_F(radio, fe_tx_cut, "count", "Backends virtual-split and linht-m33. Bursts that fartd ended "
+    "before their last sample.")
+CTL_F(radio, fe_tx_late, "count", "Backends virtual-split and linht-m33. Bursts that the front "
+    "end started later than their start index.")
+CTL_F(radio, fe_tx_late_max, "samples", "Backends virtual-split and linht-m33. The latest of "
+    "these starts.")
+CTL_F(radio, fe_bytes_in, "bytes", "Backend virtual-split only. Bytes from the front end process.")
+CTL_F(radio, fe_bytes_out, "bytes", "Backend virtual-split only. Bytes to the front end process.")
+CTL_F(radio, fe_doorbells, "count", "Backend linht-m33 only. Doorbells of the M33 (RPMsg messages "
+    "after its block records) that fartd read.")
+CTL_F(radio, fe_lag_blocks, "count", "Backend linht-m33 only. Blocks that the M33 sent before its "
+    "receiver had worked through the two blocks before them (flag LAG), which fartd counts as busy.")
+CTL_F(radio, fe_busy_pm, "per mille", "Backend linht-m33 only. Share of the cycles of the M33 in "
+    "which its TX tick, its intake of the blocks or its receiver worked, since the start of the run.")
+CTL_F(radio, fe_wait_max_us, "us", "Backend linht-m33 only. Longest time that fartd waited for a "
+    "block record of the M33.")
+CTL_F(radio, fe_tx_late_a55, "count", "Backend linht-m33 only. Bursts that fartd moved to a later "
+    "start before it handed them to the M33, because it had them less than the lead of the keyer "
+    "(tx_key_lead_us, at least 48 frames of the radio) before their first sample, or because they "
+    "would overlap the burst before them. fe_tx_late counts the bursts that the M33 still moved "
+    "further, because it read them later, and the keyer follows the start that the M33 reports.")
+CTL_F(radio, fe_tx_late_a55_max, "samples", "Backend linht-m33 only. The latest of these starts.")
+CTL_F(radio, fe_tx_head_lost, "count", "Backend linht-m33 only. Bursts whose first frame the eDMA "
+    "of the M33 had already sent when the M33 wrote it, so that the head of the burst went out as "
+    "zeros. It must stay 0; it checks the margin of the eDMA in the firmware.")
+CTL_F(radio, fe_tx_handover_us, "us", "Backend linht-m33 only. Mean time from the end of the block "
+    "of the tick in which the station made a burst to the hand-over of the burst to the M33.")
+CTL_F(radio, fe_tx_handover_max_us, "us", "Backend linht-m33 only. The longest of these times.")
+CTL_F(radio, fe_block_age_us, "us", "Backend linht-m33 only. Mean age of a block when fartd took "
+    "it, from the time of its last sample on the receive ring of the M33.")
+CTL_F(radio, fe_block_age_max_us, "us", "Backend linht-m33 only. The oldest of these blocks.")
+
+/* ----------------------------------------------------------- profile */
+CTL_SECTION(profile, "The PHY profile now and the profile changes at run time. The commands "
+    "'profile' and 'profile N' print it, and 'all' prints it near the end.")
+CTL_F(profile, id, "", "Number of the PHY profile in use.")
+CTL_F(profile, name, "", "Name of the PHY profile in use.")
+CTL_F(profile, sample_rate, "Hz", "Sample rate of the profile in samples per second.")
+CTL_F(profile, radio_rate, "Hz", "Sample rate of the transceiver stream, the same as sample_rate "
+    "when the backend does not resample.")
+CTL_F(profile, block_len, "samples", "Samples per block of the radio stream.")
+CTL_F(profile, clock_rate, "Hz", "Rate of the station clock, the sample rate of the profile at the "
+    "start of fartd.")
+CTL_F(profile, pending, "", "Profile that a change is under way to, or 0 when none is.")
+CTL_F(profile, changes, "count", "Profile changes at run time that succeeded.")
+CTL_F(profile, fails, "count", "Profile changes that were started and failed, for example because "
+    "the traffic gave no pause or the radio did not take the new rate.")
+CTL_F(profile, reopens, "count", "Profile changes that opened the radio stream again at another "
+    "sample rate.")
+CTL_F(profile, last_error, "", "Why the last profile change failed, or '-' when none has failed.")
+/* profile.reopen and profile.time_ms: emitted by fd_profile_step() in
+ * switch.c, in the answer to 'profile N' after the change. */
+CTL_F(profile, reopen, "0/1", "Answer of a successful 'profile N' only. 1 when the change opened "
+    "the radio stream again at another sample rate.")
+CTL_F(profile, time_ms, "ms", "Answer of a successful 'profile N' only. Time from the request to "
+    "the end of the change.")
+
+/* ----------------------------------------------------- table profile */
+CTL_TABLE(profile, "One row per PHY profile that this fartd knows, from the command 'profiles'.")
+CTL_C(profile, id, "", "Number of the profile, as given to [phy] profile and to 'fartctl "
+    "profile N'.")
+CTL_C(profile, name, "", "Name of the profile.")
+CTL_C(profile, sample_rate, "Hz", "Sample rate of the profile in samples per second.")
+CTL_C(profile, occupied_bw_hz, "Hz", "Approximate 99 % bandwidth of the profile.")
+
+/* -------------------------------------------------------------- test */
+CTL_SECTION(test, "The test traffic generator of the command 'traffic' and its counters. The "
+    "command 'test' prints it.")
+CTL_F(test, traffic, "", "'on' while the generator sends, else 'off'.")
+CTL_F(test, dst, "hex", "Node address that the test MSDUs are sent to, shown only while the "
+    "generator sends.")
+CTL_F(test, rate_pps, "", "MSDUs per second while the generator sends, where 0 means saturated "
+    "(the MAC always has the next one).")
+CTL_F(test, size, "bytes", "Size of one test MSDU while the generator sends.")
+CTL_F(test, tx, "count", "Test MSDUs that the MAC accepted.")
+CTL_F(test, tx_bytes, "bytes", "Bytes of the test MSDUs that the MAC accepted.")
+CTL_F(test, tx_refused, "count", "Test MSDUs that the MAC refused, mostly because its queue was "
+    "full. The receiver counts them as lost.")
+CTL_F(test, rx, "count", "Test MSDUs received from other stations.")
+CTL_F(test, rx_bytes, "bytes", "Bytes of the test MSDUs received.")
+CTL_F(test, rx_lost, "count", "Test MSDUs missing from the sequence numbers of their senders.")
+CTL_F(test, rx_reorder, "count", "Test MSDUs that came after a later one of the same sender.")
+CTL_F(test, rx_corrupt, "count", "Test MSDUs received with a good CRC whose payload differs from the "
+    "pseudo-random bytes of their sender and sequence number: errors that the CRC did not detect.")
+CTL_F(test, latency_avg_ms, "ms", "Mean one-way latency of the received test MSDUs on the medium "
+    "clock. It has a meaning only where both stations share that clock, as on the virtual radio.")
+CTL_F(test, latency_max_ms, "ms", "Longest one-way latency on the medium clock.")
+CTL_F(test, echo_rx, "count", "Test MSDUs of this station that came back from the receiver "
+    "(traffic with echo).")
+CTL_F(test, echo_drop, "count", "Echo requests that this station could not answer, because its "
+    "answer queue or the MAC was full.")
+CTL_F(test, rtt_min_ms, "ms", "Shortest round-trip time (RTT) of the echoes, 0 before the first "
+    "one.")
+CTL_F(test, rtt_avg_ms, "ms", "Mean round-trip time of the echoes.")
+CTL_F(test, rtt_max_ms, "ms", "Longest round-trip time of the echoes.")
+
+/* ----------------------------------------------------------- txpower */
+CTL_SECTION(txpower, "The transmit power level in use, the limits of the power amplifier and the "
+    "TX DC calibration, followed by one 'level' row per level. The commands 'txpower', "
+    "'txpower N' and 'txpower next' print it.")
+CTL_F(txpower, index, "", "Index of the level in use in [txpower] levels, counted from 0. It is 0 "
+    "without a level table.")
+CTL_F(txpower, name, "", "Name of the level in use, such as 100mW, or '-' without a level table. "
+    "A name with '*' is an estimate.")
+CTL_F(txpower, pa, "0/1", "1 when the level in use switches the external power amplifier on.")
+CTL_F(txpower, count, "", "Number of levels in the table. Without [txpower] levels fartd makes "
+    "one level from the gains that the RF path helper reports, so the value can be 1 then.")
+CTL_F(txpower, dbm, "dBm", "Power of the level in use on the antenna connector, rounded to 1 dB, "
+    "or nan without a level table.")
+CTL_F(txpower, pa_allow, "0/1", "[txpower] pa_allow: 1 when levels with the power amplifier may be "
+    "used at all.")
+CTL_F(txpower, pa_max_drive_db, "dB", "[txpower] pa_max_drive_db: the highest drive (mixer gain "
+    "plus DAC gain) that a level with the power amplifier may have.")
+CTL_F(txpower, start, "", "Where the level at the start came from: 'config' ([txpower] index), "
+    "'stored' (the level of level_file with index = last), 'limited' (the stored level is not "
+    "allowed now, so a lower one was taken), 'default' (index = last but nothing stored) or '-' "
+    "without a level table.")
+CTL_F(txpower, txdc_ok, "0/1", "1 when a burst may go at the level in use: the online TX DC "
+    "calibration is off, or the level has a pair.")
+
+/* ------------------------------------------------------- table level */
+CTL_TABLE(level, "One row per transmit power level of [txpower] levels, printed after the "
+    "txpower values.")
+CTL_C(level, index, "", "Number of the level, counted from 0, as given to 'fartctl txpower N'.")
+CTL_C(level, name, "", "Name of the level, made from its power, such as 100mW. A '*' at the end "
+    "marks a power that is estimated from the gains and not measured.")
+CTL_C(level, pa, "0/1", "1 when the level switches the external power amplifier on.")
+CTL_C(level, dbm, "dBm", "Power of the level on the antenna connector: measured, nominal or "
+    "estimated, as the flags calibrated and estimated tell.")
+CTL_C(level, allowed, "0/1", "1 when the level may be used: a level without the power amplifier "
+    "always, a level with it only when [txpower] pa_allow is on, the level is calibrated and its "
+    "drive is not above pa_max_drive_db.")
+CTL_C(level, calibrated, "0/1", "1 when the power of the level was measured on a dummy load, as "
+    "marked in [txpower] levels.")
+CTL_C(level, estimated, "0/1", "1 when the power is the estimate from the datasheet of the "
+    "transceiver, marked 'est' in [txpower] levels.")
+CTL_C(level, drive_db, "dB", "Drive of the level: the TX mixer gain plus the TX DAC gain of the "
+    "transceiver.")
+
+/* ------------------------------------------------------------- txobs */
+CTL_SECTION(txobs, "The observation of the station's own bursts: the online TX DC calibration and the "
+    "die temperature of the SX1255, with the counters since the start, followed by one 'txslot' "
+    "row per level and radio state. The command 'txobs' prints it.")
+CTL_F(txobs, on, "0/1", "1 when the online TX DC calibration runs: a radio whose RF path helper "
+    "takes 'tx observe', with measurement mode or a front end that observes the bursts itself "
+    "(linht-m33), and [radio] tx_dc_every is not 0. With 0 the pairs of [radio] tx_dc apply.")
+CTL_F(txobs, where, "", "Where the samples are reduced: fartd (the radio gives them in "
+    "measurement mode), fe (the front end of the backend, the M33 of linht-m33, runs the "
+    "estimate and sends the result), or '-' when the radio cannot observe its bursts.")
+CTL_F(txobs, state, "", "idle, capture (the samples of an observed burst) or work (the answer "
+    "of the helper, then the estimate in fartd or the result of the front end).")
+CTL_F(txobs, every, "", "[radio] tx_dc_every: a converged pair is checked on one in this many "
+    "bursts.")
+CTL_F(txobs, observed, "count", "TX DC observations with a result.")
+CTL_F(txobs, accepted, "count", "Results that moved a pair.")
+CTL_F(txobs, rejected, "count", "Results rejected by the gates of the tracker (samples, clip, "
+    "EVM, loop gain, delay, PLL lock, the DAC room of the pair).")
+CTL_F(txobs, boot, "count", "Bootstrap bursts sent: a short known burst with the PA off for a "
+    "level and radio state without a pair.")
+CTL_F(txobs, dropped, "count", "Observations without a result: an error of the helper or of the "
+    "radio, a burst that joined another, no answer.")
+CTL_F(txobs, store, "", "[radio] tx_dc_store, or '-'.")
+CTL_F(txobs, err, "", "The last error of the TX DC observation, or '-'.")
+CTL_F(txobs, die_every_s, "s", "[radio] die_temp_s, 0 = off.")
+CTL_F(txobs, die_q, "", "The last die temperature reading: mean Q of the second half of the "
+    "burst, in PHY full scale (-1 degree C per LSB of the ADC), or nan.")
+CTL_F(txobs, die_q_sd, "", "Standard deviation of Q over the same samples.")
+CTL_F(txobs, die_code, "", "The AdcTemp code of the last reading: 256 times die_q (one code is "
+    "1/256 of full scale, -1 degree C, datasheet 3.7.3), sign of the stream removed.")
+CTL_F(txobs, die_c, "degC", "The last reading in degrees with [radio] die_temp_ref, else nan.")
+CTL_F(txobs, die_age_s, "s", "Seconds since the last reading, or -1.")
+CTL_F(txobs, die_read, "count", "Valid die temperature readings. The reading is only shown and "
+    "logged: neither a reading nor a failed one changes the TX DC observation.")
+CTL_F(txobs, die_failed, "count", "Attempts without a sensor value, mostly bursts too short for a "
+    "reading. The next attempt follows 1 s later.")
+CTL_F(txobs, die_err, "", "The last failed die temperature reading, or '-'.")
+
+CTL_TABLE(txslot, "One row per level and radio state of the online TX DC calibration, printed "
+    "after the txobs values. The columns level to radio_rate are the key of the row, as in "
+    "[radio] tx_dc_store.")
+CTL_C(txslot, level, "", "Index of the TX level, as in the level rows of 'txpower'.")
+CTL_C(txslot, pa, "0/1", "1 when the level switches the PA on.")
+CTL_C(txslot, mixer_db, "dB", "Mixer gain of the transceiver at the level.")
+CTL_C(txslot, dac_db, "dB", "DAC gain of the transceiver at the level.")
+CTL_C(txslot, lo_hz, "Hz", "TX LO of the slot.")
+CTL_C(txslot, rate, "S/s", "Stream rate of the slot.")
+CTL_C(txslot, radio_rate, "S/s", "Sample rate of the transceiver for the slot, which can be a "
+    "multiple of the stream rate (status.radio_rate).")
+CTL_C(txslot, state, "", "none (no pair, so a bootstrap comes first, from a stored pair if there is one), "
+    "boot (the bootstrap runs), converge (every burst is observed) or track (one in "
+    "tx_dc_every bursts is observed).")
+CTL_C(txslot, i, "", "I of the pair, in PHY full scale.")
+CTL_C(txslot, q, "", "Q of the pair, in PHY full scale.")
+CTL_C(txslot, observed, "count", "Bursts of the slot observed.")
+CTL_C(txslot, accepted, "count", "Results of the slot that moved its pair.")
+CTL_C(txslot, carrier_dbfs, "dBFS", "Carrier left in the last observed burst, |c + d| in TX "
+    "full scale, or -inf.")
+CTL_C(txslot, gain_db, "dB", "Loop gain of the last observed burst.")
+CTL_C(txslot, evm_db, "dB", "Residual of the fit of the last observed burst against its signal.")
+CTL_C(txslot, rx_peak_dbfs, "dBFS", "Largest RX sample of the last observed burst, or -inf: the "
+    "headroom of the receiver.")
+CTL_C(txslot, flags, "", "Gates that the last result failed, as the OTX_F_* flags of "
+    "lib/otxcal (hexadecimal), 0 for none.")
+
+/* ---------------------------------------------------------------- tx */
+CTL_SECTION(tx, "The transmitter now, for a user interface on the same board that ignores key "
+    "presses while a burst is on air. The command 'tx' prints it.")
+CTL_F(tx, active, "0/1", "1 while a burst is on air: fartd hands its samples to the radio, or a "
+    "late burst has not yet left the radio.")
+CTL_F(tx, enable, "0/1", "1 when the transmitter may send, the same value as status.tx_enable.")
+CTL_F(tx, since_start_ms, "ms", "Milliseconds of the system monotonic clock since the start of the "
+    "last burst, or -1 before the first burst.")
+CTL_F(tx, since_end_ms, "ms", "Milliseconds since the end of the last burst, or -1 while the "
+    "station is transmitting a burst or before the first one.")
+
+/* -------------------------------------------------------------- txdc */
+CTL_SECTION(txdc, "The TX DC correction of the transmit power level in use, which cancels the "
+    "LO leakage, after 'txdc' or 'txdc I Q'.")
+CTL_F(txdc, level, "", "Index of the level whose correction is shown.")
+CTL_F(txdc, i, "", "I part of the correction, in units of the PHY full scale, from -1 to 1.")
+CTL_F(txdc, q, "", "Q part of the correction, in units of the PHY full scale, from -1 to 1.")
+
+/* --------------------------------------------------------------- dpd */
+CTL_SECTION(dpd, "The lookup table predistorter of [radio] tx_dpd, after 'dpd', 'dpd reload', "
+    "'dpd on' or 'dpd off'.")
+CTL_F(dpd, state, "", "'off' (no table file), 'disabled' (switched off with 'dpd off'), 'idle' "
+    "(the profile in use has a constant envelope and needs no predistortion), 'no-table' (the "
+    "file has no table for the level in use) or 'on'.")
+CTL_F(dpd, file, "", "Path of the table file, or '-' when there is none.")
+CTL_F(dpd, level, "", "Index of the transmit power level in use, whose table applies.")
+CTL_F(dpd, burst_peak, "", "Largest I or Q value of a burst of the profile after the "
+    "predistorter, PHY full scale. 0 means not known.")
+
+/* ----------------------------------------------------- table carrier */
+CTL_TABLE(carrier, "One row per transmitter heard, from the command 'carrier': its carrier "
+    "relative to its burst, the mean since the last 'carrier reset'. The receiver estimates the "
+    "carrier only with [phy] carrier_cancel.")
+CTL_C(carrier, addr, "hex", "Node address of the transmitter.")
+CTL_C(carrier, frames, "frames", "Frames with a good CRC and a carrier estimate since the last "
+    "reset.")
+CTL_C(carrier, i, "", "Mean I part of the carrier, PHY full scale of the transmitter, or nan "
+    "without frames. The transmitter cancels it by adding the negative value.")
+CTL_C(carrier, q, "", "Mean Q part of the carrier, or nan without frames.")
+CTL_C(carrier, level, "", "Magnitude of the mean carrier, PHY full scale.")
+
+/* ------------------------------------------------------------ rxgain */
+CTL_SECTION(rxgain, "The receive gains after 'rxgain LNA PGA', set through the RF path helper.")
+CTL_F(rxgain, lna_db, "dB", "LNA gain, 0 to 48 dB.")
+CTL_F(rxgain, pga_db, "dB", "PGA gain, 0 to 30 dB.")
+
+/* --------------------------------------------------------------- agg */
+CTL_SECTION(agg, "The frame aggregation of the MAC now, after 'agg' or 'agg FRAMES [MS]'. It is "
+    "not stored in the configuration.")
+CTL_F(agg, max_frames, "", "MPDUs in one aggregate at most. 1 means no aggregation, the largest "
+    "value is the block acknowledgement window of 64.")
+CTL_F(agg, max_airtime_ms, "ms", "Aggregate airtime limit. The station still sends a single MPDU "
+    "whose airtime exceeds the limit.")
+
+/* ---------------------------------------------------------- burstlog */
+CTL_SECTION(burstlog, "The burst log: one line per burst sent or received, after 'burstlog' or "
+    "'burstlog PATH'.")
+CTL_F(burstlog, active, "0/1", "1 while the log is written.")
+CTL_F(burstlog, path, "", "Path of the log file, also after the log stopped, or '-' before the "
+    "first one.")
+CTL_F(burstlog, bytes, "0/1", "1 when the lines of the bursts sent and of the good bursts received "
+    "carry the MPDU in hex.")
+CTL_F(burstlog, lines, "count", "Lines written since the start, over all files.")
+CTL_F(burstlog, part, "count", "Files that were full and renamed to PATH.1 since the start.")
+
+/* ------------------------------------------------------------- iqtap */
+CTL_SECTION(iqtap, "The I/Q tap: the received samples passed to the PHY, written to a file, after "
+    "'iqtap' or 'iqtap PATH MAX_BYTES'.")
+CTL_F(iqtap, active, "0/1", "1 while the tap writes.")
+CTL_F(iqtap, path, "", "Path of the tap file, also after the tap stopped, or '-' before the first "
+    "tap.")
+CTL_F(iqtap, format, "", "'cf32' (complex float32) or 'sc16' (int16 I/Q pairs, full scale 32767, "
+    "clipped).")
+CTL_F(iqtap, bytes, "bytes", "Bytes written to the file.")
+CTL_F(iqtap, max_bytes, "bytes", "Size at which the tap stops, 0 for no limit.")
+CTL_F(iqtap, sample_rate, "Hz", "Sample rate of the tapped samples, the sample rate of the profile.")
+
+/* ---------------------------------------------------------- spectrum */
+CTL_SECTION(spectrum, "The spectrum of the received samples after 'spectrum [SINCE]', followed by "
+    "its rows.")
+CTL_F(spectrum, seq, "", "Sequence number of the newest row, 0 before the first one.")
+CTL_F(spectrum, center_hz, "Hz", "RF frequency at bin bins/2 now: the carrier of the configuration "
+    "less [radio] low_if_hz, or the scan frequency.")
+CTL_F(spectrum, bin_hz, "Hz", "Width of one bin: the sample rate of the profile over 256.")
+CTL_F(spectrum, bins, "", "Number of bins of a row, 256.")
+CTL_F(spectrum, row_ms, "ms", "Time of one row.")
+CTL_F(spectrum, scan, "0/1", "1 while the receiver looks at a scan frequency.")
+CTL_F(spectrum, epoch, "", "Number that changes at every retune, profile, attenuator and gain "
+    "change, so that a client can tell rows of different settings apart.")
+CTL_F(spectrum, ffts, "count", "Periodograms computed since the start of the profile, for the rows "
+    "and for the carrier test of the busy detector.")
+CTL_F(spectrum, fft_avg_us, "us", "Mean wall time of one periodogram (window, FFT, powers).")
+CTL_F(spectrum, fft_max_us, "us", "Longest wall time of one periodogram.")
+CTL_TABLE(specrow, "One row of the spectrum: 250 ms of samples, newest last. The bins are "
+    "in FFT shifted order (the first is the lowest frequency, bin 128 the centre), two hex digits "
+    "v per bin with the power -127.5 + 0.5 v dBFS of a tone.")
+CTL_C(specrow, seq, "", "Sequence number of the row.")
+CTL_C(specrow, n, "count", "Periodograms in the row. 0 when all its samples were blanked by the "
+    "own bursts or dropped after a retune.")
+CTL_C(specrow, clip, "0/1", "1 when a sample of the row came within 1 dB of full scale.")
+CTL_C(specrow, epoch, "", "spectrum.epoch of the row.")
+CTL_C(specrow, center_hz, "Hz", "RF frequency at bin 128 of the row.")
+CTL_C(specrow, max, "hex", "Highest power of each bin over the periodograms of the row.")
+CTL_C(specrow, avg, "hex", "Mean power of each bin over the periodograms of the row.")
+
+/* -------------------------------------------------------------- scan */
+CTL_SECTION(scan, "The receive-only retune after 'scan', 'scan HZ' or 'scan off'.")
+CTL_F(scan, active, "0/1", "1 while the receiver looks at another frequency.")
+CTL_F(scan, center_hz, "Hz", "Channel centre the receiver looks at now, the carrier of the "
+    "configuration when no scan is active.")
+CTL_F(scan, home_hz, "Hz", "The carrier of the configuration, [radio] center_hz.")
+CTL_F(scan, timeout_s, "s", "Seconds until the watchdog returns the receiver, 0 when no scan is "
+    "active.")
+
+/* -------------------------------------------------------------- busy */
+CTL_SECTION(busy, "The busy channel detector after 'busy'. FART frames that the PHY decodes "
+    "never count as busy.")
+CTL_F(busy, state, "", "'unknown' during the first 3 s after a start, a retune, a profile, "
+    "attenuator or gain change; 'busy' when foreign signals filled [busy] share_pct of the window "
+    "or a carrier is seen; 'clear' again at [busy] clear_pct without a carrier.")
+CTL_F(busy, cause, "", "Why the channel is busy: 'share', 'carrier', 'share+carrier', or '-' when "
+    "it is not busy.")
+CTL_F(busy, share_pct, "%", "Blocks of the window with signals that are not FART frames, over the "
+    "blocks that were not blanked.")
+CTL_F(busy, fart_pct, "%", "Blocks of the window with FART bursts that the PHY detected.")
+CTL_F(busy, window_s, "s", "Length of the window, [busy] window_s.")
+CTL_F(busy, peak_dbfs, "dBFS", "Strongest block of the window.")
+CTL_F(busy, floor_dbfs, "dBFS", "Noise floor of the carrier sense, the same as in 'phy'. It stands "
+    "still while a carrier is seen.")
+CTL_F(busy, carrier_db, "dB", "Carrier test: the level that every bin of a run of at least 3 kHz "
+    "inside the occupied bandwidth exceeds in the mean spectrum of the idle and foreign blocks, "
+    "above the 25th percentile of those bins, over the window or its last 2 s, whichever is "
+    "higher. A spur of one or two bins does not raise it. nan before enough periodograms.")
+CTL_F(busy, carrier_hz, "Hz", "Offset of the centre of that run from the channel centre.")
+CTL_F(busy, carrier, "0/1", "1 while the carrier test sees a steady signal: the station does not "
+    "transmit and the noise floor stands still. It turns 1 at [busy] carrier_db and back to 0 "
+    "only 3 dB below it.")
+CTL_F(busy, since_s, "s", "Seconds in the current state.")
+CTL_F(busy, changes, "count", "Changes of the state since the start.")
+CTL_F(busy, snapshot, "0/1", "[busy] snapshot: an I/Q snapshot when the state turns busy.")
+CTL_F(busy, snapshots, "count", "Snapshots started.")
+CTL_F(busy, snapshots_skipped, "count", "Busy states without a snapshot: within 10 minutes of the "
+    "last one, another one still being written, no directory or the budget used.")
+CTL_F(busy, snapshot_path, "", "Data file of the last snapshot, or '-'.")
+
+/* --------------------------------------------------------------- rec */
+CTL_SECTION(rec, "The I/Q recording after 'rec', 'rec start' or 'rec stop'.")
+CTL_F(rec, active, "0/1", "1 while a recording runs.")
+CTL_F(rec, path, "", "Data file of the running or the last recording, or '-'.")
+CTL_F(rec, seconds, "s", "Length of the running or the last recording.")
+CTL_F(rec, bytes, "bytes", "Size of its data file.")
+CTL_F(rec, dir, "", "[rec] dir, or '-' when recordings are off.")
+CTL_F(rec, budget_mb, "", "[rec] budget_mb, megabytes.")
+CTL_F(rec, used_mb, "", "Megabytes of SigMF data in the directory.")
+CTL_F(rec, left_s, "s", "Recording time that is left at the sample rate now: the budget and the "
+    "free space of the file system less 16 MB.")
+CTL_F(rec, files, "count", "SigMF data files in the directory.")
+
+/* ---------------------------------------------------------------- rx */
+CTL_SECTION(rx, "The RX sleep of [radio] rx_sleep after 'rx' or 'rx listen [S]': whether the "
+    "receiver sleeps and what holds it awake.")
+CTL_F(rx, sleep, "0/1", "1 when the receiver may sleep: [radio] rx_sleep = yes and a backend that "
+    "can stop its stream (alsa and virtual).")
+CTL_F(rx, state, "", "'awake', or 'asleep' while the stream of the radio is stopped and the RF "
+    "path helper has the receiver off. The station decodes nothing while it sleeps.")
+CTL_F(rx, state_s, "s", "Seconds since the start of fartd or since the last change of rx.state.")
+CTL_F(rx, hold, "", "What holds the receiver awake now, joined with '+': 'tx' (the transmitter "
+    "switch), 'always' ([radio] active = always), 'spectrum' (a client read the spectrum in the "
+    "last 3 s), 'scan', 'rec', 'iqtap', 'listen' ('rx listen'), 'profile' (a profile change "
+    "waits) and 'leave' (the LEAVE frames after 'tx off'), or '-' for nothing. The receiver sleeps 2 s after the last hold ends.")
+CTL_F(rx, listen_s, "s", "Seconds left of the last 'rx listen', 0 when it has ended.")
+CTL_F(rx, mute, "", "What the RF path helper last accepted: 1 after 'mute' (receiver off), 0 after "
+    "'unmute', -1 when it was not asked or has no such request.")
+CTL_F(rx, sleeps, "count", "RX sleeps since fartd started.")
+CTL_F(rx, asleep_total_s, "s", "Time asleep since fartd started, the current sleep included.")
+
+/* ------------------------------------------------------------- atten */
+CTL_SECTION(atten, "The receive attenuators after 'atten DB1 DB2'.")
+CTL_F(atten, att1_db, "dB", "First attenuator, 0 to 31.5 dB.")
+CTL_F(atten, att2_db, "dB", "Second attenuator, 0 to 31.5 dB.")
+
+/* -------------------------------------------------------------- freq */
+CTL_SECTION(freq, "The frequency of the radio after 'freq', 'freq HZ [CORR_HZ]' or 'freq corr "
+    "HZ'. A change is not stored in the configuration.")
+CTL_F(freq, center_hz, "Hz", "Centre frequency of the channel.")
+CTL_F(freq, corr_hz, "Hz", "Frequency correction, from -100000 to 100000 Hz.")
+CTL_F(freq, lo_hz, "Hz", "Frequency of the local oscillator: the centre plus the correction minus "
+    "[phy] low_if_hz.")
+
+/* ------------------------------------------------------------- hello */
+CTL_SECTION(hello, "The HELLO interval after 'hello', 'hello MS' or 'hello default'.")
+CTL_F(hello, interval_ms, "ms", "Interval of the HELLO frames now, from 200 to 600000 ms.")
+CTL_F(hello, config_ms, "ms", "Interval of the configuration, [mac] hello_interval_ms, or 10000 "
+    "ms when it is not set. 'hello default' goes back to it.")
+
+/* ----------------------------------------------------------- resolve */
+CTL_SECTION(resolve, "Answer of resolve CALLSIGN: the node address and the IPv4 address of a "
+            "callsign.")
+CTL_F(resolve, callsign, "", "The callsign as it was asked for.")
+CTL_F(resolve, source, "", "Where the answer comes from: 'self' (this station's callsign), "
+      "'neighbour' (a station in the neighbour table) or 'guess' (the automatic address of the "
+      "callsign, which can be wrong when that station moved after a conflict or has a fixed "
+      "address).")
+CTL_F(resolve, address, "hex", "Node address of the callsign.")
+CTL_F(resolve, ipv4, "", "IPv4 address of the callsign: the address of this station, the one that "
+      "the neighbour announces, or for a guess the address in 10.73.0.0/16 that the node address "
+      "gives, and '-' when the station has none.")
+
+/* --------------------------------------------------------------- ula */
+CTL_SECTION(ula, "Answer of ula CALLSIGN: the unique local IPv6 addresses that every station "
+            "computes from this callsign, without any radio traffic.")
+CTL_F(ula, prefix, "", "The /48 prefix of the callsign, fdGG:GGGG:GGGG::/48 with GG taken from a "
+      "SHA-256 hash of the callsign.")
+CTL_F(ula, station, "", "Address of the station itself, PREFIX::1 in subnet 0 of the prefix.")
+CTL_F(ula, lan, "", "The /64 of the wired network behind the station, subnet 1 of the prefix.")

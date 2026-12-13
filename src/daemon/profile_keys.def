@@ -1,0 +1,115 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * The keys of a [profile N] section of fartd.ini (fd_profile_params_set()
+ * in profile.c), with their documentation, for "fartd --help-config",
+ * the man page fartd.ini(5) and the operator's manual
+ * (docs/manual-operator/gen-reference.py).
+ *
+ *   PSECTION(doc)
+ *       how [profile N] sections work
+ *   PKEY(name, default, values, unit, doc)
+ *       default: what applies when the section has no such key (text)
+ *
+ * The section name is "profile N" or "profileN", with N the number of a
+ * PHY profile.
+ */
+PSECTION(
+    "A [profile N] section holds the parameter set of PHY profile N: the "
+    "aggregation, the thresholds, the contention window, the equaliser, "
+    "the payload code, Chase combining and the radio stream that fit the "
+    "bit rate of that profile. fartd takes each value from the [profile N] "
+    "section first, then from the general key ([mac], [radio] tx_level, "
+    "[phy] eq_taps, [phy] harq or [net] hc, where 0 or auto counts as not "
+    "set; [phy] harq always counts), then from the set that "
+    "is compiled into fartd for the profile, and if none of them has it, "
+    "from the default of the MAC or the PHY. The station takes the set of the profile it "
+    "starts with ([phy] profile), and the set of the new profile after "
+    "'fartctl profile N'.")
+PKEY("agg_max_frames", "[mac] agg_max_frames, else 16", "1..64", "frames",
+    "Largest number of MPDUs in one aggregate with block acknowledgement. "
+    "1 means no aggregation.")
+PKEY("agg_max_airtime_ms", "[mac] agg_max_airtime_ms, else 250", "1..60000",
+    "ms",
+    "Aggregate airtime limit, the main limit of the aggregation. The "
+    "station still sends a single MPDU whose airtime exceeds it.")
+PKEY("frag_threshold", "[mac] frag_threshold, else the largest MPDU of the PHY",
+    "0..65535", "bytes",
+    "Largest MPDU, so that a longer MSDU is fragmented, in the fewest "
+    "fragments of equal size. 0 means the largest MPDU of the PHY.")
+PKEY("rts_threshold", "[mac] rts_threshold, else off", "0..16777215", "bytes",
+    "The station sends an MPDU of this size or longer after an RTS/CTS "
+    "exchange, and for an aggregate it compares the sum of its MPDUs with "
+    "the threshold. 0 means off.")
+PKEY("cw_min", "[mac] cw_min, else 31", "1..65535", "",
+    "Smallest contention window in slots, one less than a power of two.")
+PKEY("cw_max", "[mac] cw_max, else 255", "1..65535", "",
+    "Largest contention window in slots after failures.")
+PKEY("retry_limit", "[mac] retry_limit, else 7", "1..255", "",
+    "Retransmissions of one MPDU before it is dropped.")
+PKEY("phy_rx_latency_us", "[mac] phy_rx_latency_us, else 0", "0..10000000",
+    "us",
+    "Time from the end of a burst until the frame reaches the MAC, beyond "
+    "the block that holds the end of the burst. It sets the response gap, "
+    "DIFS and the ACK timeout of the profile.")
+PKEY("harq_rx_latency_us", "0", "0..10000000", "us",
+    "The longest time by which the combined decode of a retransmission "
+    "(Chase combining) delays the answer of the receiver. The station "
+    "waits this much longer for the ACK of a retransmission of 32 bytes "
+    "or more, and for the BLOCK_ACK of an aggregate this much longer for "
+    "each such MPDU in it, at most harq_rx_combines times. A first "
+    "transmission keeps its timing.")
+PKEY("harq_rx_combines", "2", "1..64", "",
+    "The most combined decodes that delay one answer. The receiver "
+    "decodes the MPDUs of an aggregate as they come, and most "
+    "retransmissions decode without a combination, so the BLOCK_ACK does "
+    "not come later with more retransmitted MPDUs. The BLOCK_ACK timeout "
+    "of an aggregate and the duration fields therefore grow by "
+    "harq_rx_latency_us for each retransmitted MPDU only up to this "
+    "number, and the other stations are not kept off the channel for "
+    "combinations that do not happen.")
+PKEY("harq", "[phy] harq", "yes | no", "",
+    "Chase combining in the receiver on this profile. [phy] harq_ir "
+    "turns it on for every profile.")
+PKEY("msdu_lifetime_ms",
+    "[mac] msdu_lifetime_ms, else of the profile: 30000 for 1, 10000 for "
+    "2 to 13", "1..4294967295", "ms",
+    "An MSDU that has waited longer than this in the MAC is dropped.")
+PKEY("tx_level", "[radio] tx_level, else 0.5", "above 0, up to 1", "",
+    "Digital peak level of the bursts on this profile, where 1 is the full "
+    "scale of the DAC. The value of the start profile replaces [radio] "
+    "tx_level.")
+PKEY("eq_taps", "[phy] eq_taps, else the equaliser of the PHY",
+    "FORWARD,FEEDBACK with forward odd 1..33, feedback 0..8", "",
+    "Forward and feedback taps of the equaliser. Only the linear profiles "
+    "have an equaliser.")
+PKEY("code", "ldpc on every profile",
+    "conv | ldpc", "",
+    "Payload code of the bursts that the station sends on this profile, "
+    "the convolutional code or LDPC. Each burst names its code, so the "
+    "stations of a link need not agree.")
+PKEY("hc", "[net] hc, else of the profile: on for 1 to 6, off for 7 to 13",
+    "auto | on | off", "",
+    "IP header compression (FART-HC) towards the neighbours that announce "
+    "it. auto uses [net] hc when it is on or off, and otherwise the value "
+    "compiled into fartd for the profile.")
+PKEY("phy_stream", "no", "yes | no", "",
+    "Experimental: the station hands a burst to the radio in parts, which "
+    "the PHY makes while the first ones are sent, and the frames on air "
+    "stay the same. Only the burst profile 1 has it, and fartd refuses "
+    "the key for another profile. The receiver of profile 1 always "
+    "demodulates while the burst arrives.")
+PKEY("radio_rate",
+    "[radio] radio_rate for a profile of the start sample rate, else the "
+    "lowest sample rate that the RF path helper supports",
+    "1000..20000000", "",
+    "Sample rate of the transceiver stream in samples per second for this "
+    "profile, at the start and after 'fartctl profile N'. It must be the "
+    "rate of the profile times 1, 2, 4 or 8.")
+PKEY("block_len",
+    "[radio] block_len for a profile of the start sample rate, else the "
+    "same time per block",
+    "1..16384", "samples",
+    "Samples per block at the rate of the profile.")
+PKEY("tx_buffer_us", "[radio] tx_buffer_us", "100..1000000", "us",
+    "Samples kept in the playback buffer of the alsa backend on this "
+    "profile.")

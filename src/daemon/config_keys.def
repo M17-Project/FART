@@ -1,0 +1,1094 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * The keys of the fartd configuration file (fartd.ini), with their
+ * documentation. This table is the key table of the parser (config.c),
+ * the text of "fartd --help-config", the man page fartd.ini(5) and the
+ * reference chapter of the operator's manual
+ * (docs/manual-operator/gen-reference.py).
+ *
+ *   DIRECTIVE(name, args, doc)
+ *       a line of the file that is not a key
+ *   SECTION(section, doc)
+ *       one row before the keys of each section
+ *   KEY(section, name, type, field, default, values, unit, doc)
+ *       a key that the generic parser sets: type K_STR, K_U8, K_U16,
+ *       K_U32, K_U64, K_BOOL or K_DBL, field the member of struct
+ *       fd_config
+ *   KEYS(section, name, default, values, unit, doc)
+ *       a key with its own parser (set_special() in config.c)
+ *
+ * default  the text that gives the built-in value: on a configuration
+ *          fresh from fd_config_defaults(), fd_config_set(section, name,
+ *          default) succeeds and changes nothing. "-" for a key without
+ *          one default value (a repeatable key).
+ * values   the accepted range or words, with the checks of
+ *          fd_config_finish() and of the code that uses the value
+ * unit     "" or one of ms, us, s, Hz, dB, dBFS, dBm, bytes, frames, %,
+ *          degC, samples
+ * doc      full sentences, plain ASCII, no double quote, no backslash
+ *
+ * Syntax of the file:
+ *
+ *   - A comment starts with '#' or ';' at the start of a line or after
+ *     white space, and runs to the end of the line.
+ *   - "[section]" starts a section. Every "key = value" line belongs to
+ *     the section above it, and a key before the first section is an
+ *     error (except include). White space around the key and the value
+ *     is removed.
+ *   - "[profile N]" holds the parameter set of PHY profile N, see
+ *     profile_keys.def.
+ *   - A boolean takes yes, on, true or 1, and no, off, false or 0. An
+ *     integer takes decimal or hexadecimal with 0x.
+ *   - On the command line, "fartd -o SECTION.KEY=VALUE" (or -o KEY=VALUE
+ *     for a key name that is in one section only) sets a key after the
+ *     file has been read, so it replaces the value of the file.
+ */
+DIRECTIVE("include", "PATH | -PATH",
+    "Loads the file PATH at this line, so that its values replace the "
+    "values before the line and the lines after it replace its values. A "
+    "relative PATH is relative to the directory of the including file, "
+    "and -PATH makes the file optional: a missing file is no error, which "
+    "suits a file that a program writes, for example the radio settings "
+    "of the LinHT field UI. The line may stand in any section or before "
+    "the first one, the section stays as it was after the line, and "
+    "includes nest at most 4 deep.")
+
+SECTION("station",
+    "Who the station is: its name on this host, its callsign, its node "
+    "address on the radio link and its role in the network.")
+KEY("station", "callsign", K_STR, callsign, "", "text, up to 16 characters", "",
+    "Callsign of the operator, sent in the HELLO and LEAVE frames for "
+    "identification. The roles client and hotspot and [auth] sign = yes "
+    "need it, the automatic node address is derived from it, and [net] "
+    "ula makes the unique local IPv6 prefix of the station from it.")
+KEYS("station", "address", "auto", "auto | 1..0xFFFE", "",
+    "Node address of the station on the radio link. A number is a fixed "
+    "address that never moves. With auto a peer or a client takes the "
+    "address kept in [station] address_file, else the address derived "
+    "from the callsign, else a random one, and it moves to a random "
+    "address when another station had the address first. A hotspot with "
+    "auto takes the address derived from its callsign and never moves, "
+    "because its clients know it by this address.")
+KEYS("station", "role", "peer", "peer | client | hotspot", "",
+    "Role of the station in the network. A peer finds its neighbours by "
+    "HELLO frames and exchanges data only with other peers. A client "
+    "joins a hotspot, gets its addresses from it and exchanges data with "
+    "the hotspot and with the other clients. A hotspot sends BEACON "
+    "frames, answers JOIN requests, keeps the leases and exchanges data "
+    "only with its clients. The roles client and hotspot need [station] "
+    "callsign.")
+KEY("station", "name", K_STR, name, "fart0",
+    "printable characters without '/', 1 to 31 characters", "",
+    "Name of the station on this host. It is the name of the station on "
+    "the virtual medium of fart-channeld, it tags the log lines, and it "
+    "names the control socket fartd-NAME.ctl and the key files "
+    "fartd-NAME.key and fartd-NAME.known_keys when their keys are empty.")
+KEY("station", "address_file", K_STR, address_file, "",
+    "path, up to 255 characters", "",
+    "File in which a station with [station] address = auto keeps an "
+    "automatic address that is not the one of its callsign (after a "
+    "conflict or after 'fartctl address new'), so that the station has "
+    "the same address after a restart. Empty means that such an address "
+    "is not kept.")
+KEY("station", "network_id", K_U16, network_id, "0x4D17", "0..0xFFFF", "",
+    "Network identifier in every frame. A station drops the frames of "
+    "other network identifiers, so all stations of one network need the "
+    "same value.")
+KEYS("station", "log_level", "info", "error | warn | info | debug | trace",
+    "",
+    "Lowest level of the messages that fartd logs. Each option -v of "
+    "fartd raises it by one step, and the option -q sets it to warn.")
+KEY("station", "seed", K_U64, seed, "0", "0..18446744073709551615", "",
+    "Seed of the random numbers of the MAC (backoff, HELLO times and the "
+    "unique identifier of the station). 0 takes a new seed from the "
+    "random source of the system at every start, and a fixed value gives "
+    "reproducible runs in tests.")
+KEY("station", "stop_after_s", K_DBL, stop_after_s, "0", "number", "s",
+    "fartd exits when the station clock reaches this time after the "
+    "start, and 0 means never. For tests.")
+
+SECTION("radio",
+    "The radio backend, the sample stream of the transceiver, the RF path "
+    "helper that switches the radio, and the corrections of the front "
+    "end.")
+KEY("radio", "backend", K_STR, backend, "virtual",
+    "virtual | virtual-split | alsa | linht-hwd | linht-m33", "",
+    "Radio backend. virtual connects to the simulated medium of "
+    "fart-channeld, and alsa drives the PCM devices of an SX1255 "
+    "transceiver in full duplex (SX1255 HAT of a Raspberry Pi). "
+    "linht-hwd is the LinHT with the A55 alone, the samples through ALSA "
+    "as with alsa, and linht-m33 the LinHT with the front end on the "
+    "Cortex-M33. Both are built with the platform of the LinHT. "
+    "virtual-split is the virtual medium with the front end of the "
+    "receiver and the last stage of the transmitter in a second process "
+    "([radio] fe_cmd), which sends fartd its events, block powers and "
+    "spectrum rows instead of the samples: the test of a split station "
+    "without hardware. A backend that is not built into this fartd stops "
+    "it at the start.")
+KEY("radio", "medium", K_STR, medium, "fart-channel.sock",
+    "path, up to 107 characters", "",
+    "Station socket of fart-channeld, for the virtual backend. A relative "
+    "path is relative to the working directory of fartd.")
+KEY("radio", "center_hz", K_DBL, center_hz, "0", "number", "Hz",
+    "Nominal carrier frequency of the channel. fartd tunes the local "
+    "oscillator to the sum of [radio] center_hz and freq_corr_hz minus "
+    "[phy] low_if_hz through the RF path helper (the '%f' of [radio] "
+    "ctl_cmd), and 'fartctl freq' changes it at run time.")
+KEY("radio", "freq_corr_hz", K_DBL, freq_corr_hz, "0", "number", "Hz",
+    "Frequency correction of this unit, added to [radio] center_hz for "
+    "the local oscillator, so that the carrier sits on the nominal "
+    "frequency. 'fartctl freq corr' changes it at run time, within "
+    "-100000 to 100000 Hz.")
+KEY("radio", "ctl_cmd", K_STR, ctl_cmd, "",
+    "command line, up to 399 characters", "",
+    "Command line of the RF path helper of the alsa backend, "
+    "which sets up the transceiver and switches the RF path "
+    "between receive and transmit. fartd replaces '%f' with the frequency "
+    "of the local oscillator and '%b' with the occupied bandwidth of the "
+    "profile plus twice [phy] low_if_hz, both in Hz, and it adds "
+    "--pa-allow and --pa-max-drive when [txpower] pa_allow = yes. Empty "
+    "means receive only, because nothing keys the transmitter.")
+KEY("radio", "active", K_STR, radio_active, "tx", "tx | always", "",
+    "When the radio counts as in use, which fartd tells the RF path "
+    "helper (request 'active 0|1'). tx means while the transmitter switch "
+    "is on ([safety] tx_enable, 'fartctl tx on'), and always means for "
+    "the whole run, for tests that start their own instance of fartd. On "
+    "the LinHT the helper disables charging, with the charger in its "
+    "high-impedance state (HIZ), only while the radio is in use.")
+KEY("radio", "rx_sleep", K_BOOL, rx_sleep, "no", "yes | no", "",
+    "With yes the receiver sleeps while the radio is idle ([radio] active) "
+    "and nothing else needs samples: no spectrum client, scan, I/Q "
+    "recording, iqtap, profile change or 'rx listen'. fartd then stops the "
+    "stream of the backend and asks the RF path helper to switch the "
+    "receiver off (request 'mute'), and it starts both again when one of "
+    "them comes back. The station decodes nothing while it sleeps. With no "
+    "the station receives all the time, also with the transmitter off.")
+KEY("radio", "tx_level", K_DBL, tx_level, "0", "0..1", "",
+    "Digital peak level of the bursts, where 1 is the full scale of the "
+    "DAC, and 0 means 0.5. The tx_level of the [profile N] section of "
+    "the start profile replaces it, and fartd uses it to estimate the "
+    "output power of the levels marked est in [txpower] levels.")
+KEY("radio", "att1_db", K_DBL, att1_db, "-1",
+    "negative (leave as it is) or 0..31.5", "dB",
+    "First RX attenuator, set after the start through the RF path helper "
+    "or in the model of [radio] sim_frontend. fartd sets the attenuators "
+    "only when [radio] att1_db and att2_db are both 0 or more, a negative "
+    "value leaves them as they are, and 'fartctl atten' changes them at "
+    "run time.")
+KEY("radio", "att2_db", K_DBL, att2_db, "-1",
+    "negative (leave as it is) or 0..31.5", "dB",
+    "Second RX attenuator, set together with [radio] att1_db.")
+KEY("radio", "tx_dc_every", K_U32, tx_dc_every, "3", "0..4294967295", "",
+    "Online TX DC calibration, which finds the pair that cancels the LO "
+    "leakage from the bursts that the radio hears itself. This needs an "
+    "RF path helper that takes 'tx observe', and either measurement mode "
+    "or a front end that observes (fart_radio_observe()). A level without "
+    "a pair first gets tx_dc_boot_shots short bootstrap bursts with the "
+    "PA off. Then every burst is observed until the pair has converged "
+    "('fartctl txobs'), and after that one in this many bursts of the "
+    "level, together with the first burst after 60 s in which the level "
+    "sent nothing, because the leak moves while the PA cools down. 0 "
+    "turns the online calibration off, for pairs measured by other means "
+    "or to look for a fault of the calibration: the bursts then use the "
+    "pairs of [radio] tx_dc, 'fartctl txdc I Q' sets them, and the die "
+    "temperature is still read. Radios that cannot observe their bursts "
+    "use the pairs of [radio] tx_dc too.")
+KEY("radio", "tx_dc_lo_steps", K_U32, tx_dc_lo_steps, "1024", "128..8192", "",
+    "The RX LO of a burst observed by the online TX DC calibration "
+    "is this many synthesizer steps of the SX1255 above the TX LO. A step "
+    "is 32 MHz / 2^20 = 30.5 Hz, so 1024 steps are 31.25 kHz, and the "
+    "helper protocol ('tx observe STEPS') counts in the same steps on "
+    "every board. The distance is at most a quarter of the stream rate (512 "
+    "steps, 15.6 kHz, at the 62.5 kS/s of profiles 1 to 6), so that the "
+    "burst stays inside the band of the stream. The RX LO must be away "
+    "from the TX LO, because otherwise the leak of the transmitter and the "
+    "DC of the receiver cannot be told apart. The DC of the receiver then "
+    "becomes a tone at this distance, and 128 steps (3.9 kHz) are the "
+    "least, so that the 256 samples of the shortest estimate at 250 kS/s "
+    "hold four periods of the tone. With fewer periods the tone looks like "
+    "the constant leak in the fit, and no gate would notice the wrong "
+    "split between the two.")
+KEY("radio", "tx_dc_boot_shots", K_U32, tx_dc_boot_shots, "8", "1..32", "",
+    "Number of bursts in one bootstrap of the online TX DC calibration. "
+    "The first burst is sent with the stored pair of the level, or with "
+    "the pair 0 when [radio] tx_dc_store has none. The others are sent "
+    "with the pair that the first one gave, and their residuals are "
+    "averaged (lib/otxcal/README.md).")
+KEY("radio", "tx_dc_store", K_STR, tx_dc_store, "",
+    "path, or empty", "",
+    "The file of the pairs of the online TX DC calibration, written when "
+    "a pair has converged and at the end. Its first line is '# fartd "
+    "tx_dc_store 1' (the version of the format), and a file without it "
+    "gives no pairs. Then comes one tab separated row per level and radio "
+    "state: the index of the level in [txpower] levels, PA, mixer gain, "
+    "DAC gain, TX LO, stream rate, radio rate and the pair. After a "
+    "restart a stored pair is the start of the bootstrap of the level "
+    "whose index and gains match the row, so a row of a level whose "
+    "gains were edited is not used. With an empty value the pairs stay "
+    "in memory only.")
+KEY("radio", "tx_dc_log", K_STR, tx_dc_log, "",
+    "path, or empty", "",
+    "Appends one tab separated row per observed burst of the online TX "
+    "DC calibration and of the die temperature: time, kind (txdc, boot, "
+    "temp), level, PA, path (loop or switch), residual, loop gain, EVM, "
+    "flags, accepted, the pair after it and the die temperature. An empty "
+    "value turns the log off.")
+KEY("radio", "die_temp_s", K_DBL, die_temp_s, "0", "0 (off) or more", "s",
+    "Interval of the die temperature readings of the SX1255. The sensor "
+    "is read through the receiver during the next burst of the station, "
+    "when the receiver is deaf anyway, so that the reading costs no "
+    "reception. Like the online TX DC calibration, this needs a radio "
+    "that observes its own bursts ('fartctl txobs'), and 0 turns it off.")
+KEY("radio", "die_temp_ref", K_STR, die_temp_ref, "", "CODE:CELSIUS, or empty",
+    "", "A die temperature reading (the AdcTemp code of 'fartctl "
+    "txobs') taken at a known temperature, which gives the offset of this "
+    "SX1255. The temperature is then celsius = CELSIUS + CODE - code "
+    "(-1 degree C per code, datasheet 3.7.3). With an empty value only "
+    "the code is shown, without degrees.")
+KEY("radio", "tx_dc", K_STR, tx_dc, "",
+    "I:Q, I:Q, ... with each value -1..1, at most 12 pairs", "",
+    "TX DC correction that cancels the LO leakage of a zero-IF "
+    "transmitter, one I:Q pair per level of [txpower] levels (lowest "
+    "level first, one pair without a level table), in units of the PHY "
+    "full scale. Empty means no correction.")
+KEY("radio", "radio_rate", K_U32, radio_rate, "0",
+    "0, or the rate of the profile times 1, 2, 4 or 8", "",
+    "Sample rate of the transceiver stream in samples per second, for the "
+    "alsa backend, which decimates it to the rate of the "
+    "PHY profile. 0 means the rate of the profile. It applies to the "
+    "start profile unless the [profile N] section of that profile has "
+    "radio_rate.")
+KEY("radio", "block_len", K_U32, block_len, "0", "0..4294967295", "samples",
+    "Samples per block at the rate of the profile, for the alsa backend. "
+    "The block is the tick of the station, and 0 means 64.")
+KEY("radio", "tx_buffer_us", K_U32, tx_buffer_us, "0", "0..4294967295",
+    "us",
+    "Samples that the alsa backend keeps in the playback buffer, rounded "
+    "to whole ALSA periods (the period of the build, fartd --version) and "
+    "at least two of them. 0 means 1500 us.")
+KEY("radio", "tx_cushion_us", K_U32, tx_cushion_us, "0", "0..4294967295",
+    "us",
+    "Alsa backend: the time from a received block until the TX samples of "
+    "that block enter the playback buffer, which is the time the station "
+    "has for one block. 0 means 1000 us.")
+KEY("radio", "tx_key_lead_us", K_U32, tx_key_lead_us, "0",
+    "0..4294967295", "us",
+    "Alsa backend: the RF path goes to transmit state this long before "
+    "the first sample of a burst leaves the playback buffer. 0 means "
+    "800 us.")
+KEY("radio", "tx_tail_us", K_U32, tx_tail_us, "0", "0..4294967295", "us",
+    "Alsa backend: the time from the last sample of a burst to the switch "
+    "back to receive state. 0 means 200 us.")
+KEY("radio", "rx_guard_us", K_U32, rx_guard_us, "0", "0..4294967295", "us",
+    "Alsa backend: the received samples that are blanked after the switch "
+    "back to receive state. 0 means 300 us.")
+KEY("radio", "rt_prio", K_U32, rt_prio, "0", "0..4294967295", "",
+    "SCHED_FIFO priority of the I/O thread of the alsa backend. 0 means "
+    "normal scheduling.")
+KEY("radio", "rx_device", K_STR, rx_device, "",
+    "ALSA device name, up to 63 characters", "",
+    "Capture device of the alsa backend. Empty means hw:SX1255,0.")
+KEY("radio", "tx_device", K_STR, tx_device, "",
+    "ALSA device name, up to 63 characters", "",
+    "Playback device of the alsa backend. Empty means hw:SX1255,1.")
+KEY("radio", "dc_corner_hz", K_DBL, dc_corner_hz, "0", "number", "Hz",
+    "Corner frequency of the RX DC tracker of the alsa backend. 0 "
+    "means 10 Hz, and a negative value switches the tracker "
+    "off.")
+KEY("radio", "rx_conj", K_BOOL, rx_conj, "no", "yes | no", "",
+    "Conjugate the received samples, which swaps the I/Q sense, for the "
+    "alsa backend.")
+KEY("radio", "tx_conj", K_BOOL, tx_conj, "no", "yes | no", "",
+    "Conjugate the transmitted samples, which swaps the I/Q sense, for "
+    "the alsa backend.")
+KEY("radio", "tx_dpd", K_STR, tx_dpd, "", "path, up to 255 characters", "",
+    "Table file of the lookup table predistorter (experimental), with one "
+    "table per TX power level, used on the linear profiles only. Empty "
+    "means off, fartd reads the file at the start, and 'fartctl dpd "
+    "reload' reads it again.")
+KEY("radio", "sim_frontend", K_BOOL, sim_frontend, "no", "yes | no", "",
+    "Virtual backend only: a model of the TX level, the RX gain and the "
+    "overload, so that the levels of [txpower], 'fartctl atten' and "
+    "'fartctl rxgain' act on the simulated medium. For tests.")
+KEY("radio", "sim_tx_ref_dbm", K_DBL, sim_tx_ref_dbm, "30", "number", "dBm",
+    "With [radio] sim_frontend, the power of a [txpower] level that the "
+    "simulated medium gets without a change, so that a level is sent "
+    "with its power minus this value in dB. For tests.")
+KEY("radio", "sim_helper", K_BOOL, sim_helper, "no", "yes | no", "",
+    "Virtual backend only: start [radio] ctl_cmd as the RF path helper "
+    "too, to test the helper requests (level, freq, span, rate). The "
+    "helper switches nothing, and without this key the virtual backend "
+    "ignores ctl_cmd. For tests.")
+KEY("radio", "npu_dir", K_STR, npu_dir, "/opt/fart/share/m33/npu",
+    "path, up to 255 characters", "",
+    "linht-m33 only: the folder of the networks of the NPU, which the "
+    "backend loads into the shared region of the M33 before the M33 starts "
+    "its run. Each network is the three files ID-NAME.cms, ID-NAME.flash "
+    "and ID-NAME.layout of vela_extract, with the id in decimal. A missing "
+    "folder, a folder without networks or an empty value leave the NPU "
+    "unused, and a network that does not load leaves it unused too, with "
+    "a warning in the log.")
+KEY("radio", "fe_cmd", K_STR, fe_cmd, "fart-fe",
+    "command, up to 199 characters", "",
+    "virtual-split only: the front end process, run with /bin/sh -c and "
+    "the options --medium and --name of the station added. Its standard "
+    "input and output are one socket with the records of the front end "
+    "protocol.")
+KEY("radio", "fe_spectrum_ms", K_U32, fe_spectrum_ms, "16", "0..1000", "ms",
+    "virtual-split only: the front end sends a spectrum row for the "
+    "carrier test of the busy detector at most this often; 0 = one for "
+    "every window, which gives the busy detector the same periodograms as "
+    "the backend virtual.")
+
+SECTION("txpower",
+    "The TX power levels of the station, the level at the start and the "
+    "rules for the levels that use the external power amplifier (PA).")
+KEY("txpower", "levels", K_STR, txpower_levels, "",
+    "DBM:PA:MIXER_DB:DAC_DB:CAL, ... with at most 12 levels", "",
+    "TX power levels, lowest first, separated by commas: DBM is the power "
+    "on the antenna connector (-80 to 37 dBm, or est for an estimate of a "
+    "level without the PA), PA is 1 for the external PA on or 0, MIXER_DB "
+    "the SX1255 mixer gain (-37.5 to -7.5 dB), DAC_DB the DAC gain (-9, "
+    "-6, -3 or 0 dB) and CAL yes for a measured power. An est level needs "
+    "PA 0 and CAL no. Empty means no table, and fartd then makes one "
+    "level from the gains that the RF path helper reports.")
+KEYS("txpower", "index", "0", "0..N-1 | last", "",
+    "Level at the start. A number is that level of [txpower] levels, and "
+    "last is the level chosen last, kept in [txpower] level_file, or the "
+    "highest allowed level below it when it is not allowed any more.")
+KEY("txpower", "level_file", K_STR, level_file, "",
+    "path, up to 255 characters", "",
+    "File in which [txpower] index = last keeps the level chosen last "
+    "(with 'fartctl txpower' or the field UI). index = last needs it.")
+KEY("txpower", "pa_allow", K_BOOL, pa_allow, "no", "yes | no", "",
+    "Allow the levels with PA = 1. Such a level also needs CAL = yes and "
+    "a drive (MIXER_DB + DAC_DB) of at most [txpower] pa_max_drive_db, "
+    "and fartd then passes --pa-allow to the RF path helper.")
+KEY("txpower", "pa_max_drive_db", K_DBL, pa_max_drive_db, "-20.5",
+    "number", "dB",
+    "Highest drive (MIXER_DB + DAC_DB) that a level with the PA may have. "
+    "fartd passes it to the RF path helper as --pa-max-drive.")
+KEY("txpower", "pa_off_loss_db", K_DBL, pa_off_loss_db, "0", "number", "dB",
+    "Loss of the TX path while the PA is disabled, used only for the "
+    "estimate of the est levels. Use 0 dB for a board without a PA stage. "
+    "On the LinHT the signal passes the switched-off PA with a loss of "
+    "about 53 dB.")
+
+SECTION("phy",
+    "The PHY profile at the start and the receiver: carrier sense, "
+    "equaliser, HARQ combining and the front end corrections of the PHY.")
+KEY("phy", "profile", K_U32, profile, "0", "0..13", "",
+    "PHY profile at the start. 0 means the default profile of the PHY, "
+    "profile 1, and 'fartctl profile N' changes the profile at run time, "
+    "which both ends of a link must do.")
+KEYS("phy", "cca_threshold_dbfs", "auto", "auto | number", "dBFS",
+    "Energy threshold of the carrier sense. auto sets it to the noise "
+    "floor (the mean noise power of the last 16 s, without impulses) "
+    "plus [phy] cca_margin_db, and a number is a fixed threshold.")
+KEY("phy", "cca_margin_db", K_DBL, cca_margin_db, "10", "number", "dB",
+    "With [phy] cca_threshold_dbfs = auto, the threshold is this far "
+    "above the noise floor.")
+KEYS("phy", "cca_min_busy_us", "auto", "auto | 0..1000000", "us",
+    "The block power must stay above the threshold this long before the "
+    "channel counts as busy, so that short impulses do not block it. "
+    "auto rejects pulses of up to 260 us and still sees the shortest sync "
+    "word, and 0 means one block.")
+KEYS("phy", "cca_noise_floor", "mean", "mean | min", "",
+    "Noise floor estimator of the carrier sense. mean is the mean noise "
+    "power without impulses, and min is the lowest block of the last 1 to "
+    "2 s, which sits below the noise power and is kept for comparison "
+    "measurements only.")
+/* eq_taps: the built-in value (no taps given, eq_ff 0) has no text that
+ * the parser takes, so the row has no default text. */
+KEYS("phy", "eq_taps", "-",
+    "FORWARD,FEEDBACK with forward odd 1..33, feedback 0..8", "",
+    "Forward and feedback taps of the equaliser of the linear profiles. "
+    "Without it the equaliser of the PHY applies, and a value in "
+    "[profile N] eq_taps takes precedence over this key.")
+KEY("phy", "harq", K_BOOL, harq, "yes", "yes | no", "",
+    "Chase combining in the receiver on every profile: a burst that "
+    "failed is kept and added to its retransmission, and the station "
+    "announces it, so that its neighbours send a lost aggregate again "
+    "instead of a request. [profile N] harq takes precedence. Stations "
+    "with and without it work together. It costs memory for 8 kept "
+    "bursts of the longest frame of the profile.")
+KEY("phy", "harq_ir", K_BOOL, harq_ir, "no", "yes | no", "",
+    "Incremental redundancy: the receiver combines bursts of any "
+    "redundancy version, and the station sends new redundancy versions to "
+    "the stations that announce it. It implies [phy] harq.")
+KEY("phy", "carrier_cancel", K_BOOL, carrier_cancel, "no", "yes | no", "",
+    "The receiver estimates the carrier that a transmitter sends with its "
+    "burst (LO leakage) and removes it. 'fartctl carrier' shows the "
+    "estimate, and the TX DC calibration needs it on the receiving "
+    "station.")
+KEY("phy", "warm_start", K_BOOL, warm_start, "yes", "yes | no", "",
+    "The receiver of the 25 kHz linear profiles starts the training of the "
+    "equaliser on each header from the channel of an earlier good header and "
+    "trains cold only when the header fails or fits worse. That halves the "
+    "header errors at the edge and costs a third less time on the M33. It "
+    "keeps the channels of up to 8 stations and takes the one nearest to the "
+    "burst in carrier offset and level, within 150 Hz and 6 dB, so that a "
+    "hotspot starts warm for each of its clients. "
+    "'no' trains every header cold, for a comparison.")
+KEY("phy", "low_if_hz", K_DBL, low_if_hz, "0", "number", "Hz",
+    "The PHY works this far above the local oscillator, so that the LO "
+    "leakage and the DC of the receiver are outside the signal band, and "
+    "0 means zero IF. The band of the profile must fit, for example "
+    "15625 Hz for the 25 kHz profiles at 62.5 kS/s.")
+KEY("phy", "rx_iq", K_STR, rx_iq, "", "off | blind | GAIN_DB:PHASE_DEG", "",
+    "Correction of the I/Q imbalance of the receiver: off, blind "
+    "(estimated from the noise of the idle channel) or fixed values of "
+    "the gain in dB and the phase in degrees. Empty means off.")
+KEY("phy", "capture_db", K_DBL, capture_db, "0", "number", "dB",
+    "Experimental capture: the receiver stops demodulating the current "
+    "burst when a new burst starts before it ends and is at least this "
+    "many dB stronger. 0 means off. The setting leaves the format on air "
+    "unchanged.")
+
+SECTION("mac",
+    "Channel access, timing, retransmissions, aggregation, traffic "
+    "classes, rate selection and relay of the MAC. A value of 0 means the "
+    "default of the MAC or of the PHY profile.")
+KEYS("mac", "access", "order", "order | random", "",
+    "Channel access. order gives each active station its own slot, in the "
+    "order of the node addresses, with a short idle time after the last "
+    "frame of an exchange, and random uses a random backoff from [mac] "
+    "cw_min after DIFS, as in IEEE 802.11.")
+KEY("mac", "cw_min", K_U16, cw_min, "0", "0..65535", "",
+    "Smallest contention window in slots, one less than a power of two. 0 "
+    "means 31, and a value in [profile N] cw_min takes precedence.")
+KEY("mac", "cw_max", K_U16, cw_max, "0", "0..65535", "",
+    "Largest contention window in slots after failures. 0 means 255, and "
+    "a value in [profile N] cw_max takes precedence.")
+KEY("mac", "retry_limit", K_U8, retry_limit, "0", "0..255", "",
+    "Retransmissions of one MPDU before it is dropped. 0 means 7, and a "
+    "value in [profile N] retry_limit takes precedence.")
+KEY("mac", "hello_interval_ms", K_U32, hello_interval_ms, "0",
+    "0..4294967295", "ms",
+    "Interval of the HELLO frames, the periodic identification of the "
+    "station. 0 means 10000 ms, and a value above 600000 ms counts as "
+    "600000 ms.")
+KEY("mac", "turnaround_us", K_U32, turnaround_us, "0", "0..4294967295", "us",
+    "Time of the T/R switch plus the TX and RX pipeline latency of the "
+    "radio, from which the MAC derives its timing. 0 fits the virtual "
+    "medium.")
+KEY("mac", "phy_rx_latency_us", K_U32, phy_rx_latency_us, "0",
+    "0..4294967295", "us",
+    "Time from the end of a burst until the frame reaches the MAC, beyond "
+    "the block that holds the end of the burst. It sets the response gap, "
+    "DIFS and the ACK timeout, and a value in [profile N] "
+    "phy_rx_latency_us takes precedence.")
+KEY("mac", "agg_max_frames", K_U8, agg_max_frames, "0", "0..64", "frames",
+    "Largest number of MPDUs in one aggregate with block acknowledgement, "
+    "towards the stations that announce aggregation, and 1 means no "
+    "aggregation. 0 means the compiled-in value of the profile, 16, and a "
+    "value in [profile N] agg_max_frames takes precedence.")
+KEY("mac", "agg_max_airtime_ms", K_U32, agg_max_airtime_ms, "0",
+    "0..4294967295", "ms",
+    "Aggregate airtime limit, the main limit of the aggregation. The "
+    "station still sends a single MPDU whose airtime exceeds it. 0 means "
+    "the compiled-in value of the profile, 250 ms, and a value in "
+    "[profile N] agg_max_airtime_ms takes precedence.")
+KEY("mac", "agg_reorder_ms", K_U32, agg_reorder_ms, "0", "0..4294967295",
+    "ms",
+    "How long the receiver keeps MSDUs that wait for a missing earlier "
+    "one, counted from the last frame of the sender. 0 means 10000 ms.")
+KEY("mac", "qos", K_BOOL, qos, "yes", "yes | no", "",
+    "Traffic classes: fartd assigns a class to each flow of IP datagrams "
+    "by its first datagram. ICMP, DNS and UDP flows that start with a "
+    "small datagram are interactive, for example, and DSCP LE and DTN are "
+    "bulk. The MAC serves the classes in order with CoDel, and with no it "
+    "uses one FIFO queue per destination.")
+KEY("mac", "rdg", K_BOOL, rdg, "yes", "yes | no", "",
+    "Reverse direction grant: the station sends its own aggregate right "
+    "after the BLOCK_ACK to the aggregate of a neighbour, without a new "
+    "channel access.")
+KEY("mac", "rate", K_STR, rate, "fixed", "fixed | arf | snr-v | softrate-v",
+    "",
+    "Rate selection, which picks the PHY profile of each DATA frame: fixed "
+    "sends every frame on [phy] profile, snr-v follows the SNR that the "
+    "neighbour reports, softrate-v its bit error rate (with [mac] ack_ber "
+    "= yes), and arf counts losses, for comparison. It selects only among "
+    "the profiles of one group that has a rate table, and it needs [mac] "
+    "ack_on_data_profile = yes. With snr-v and softrate-v it also leaves "
+    "out the profiles on which this station would not decode the answer "
+    "of the neighbour, judged by how it hears that neighbour.")
+KEY("mac", "rate_min_profile", K_U8, rate_min_profile, "0", "0..255", "",
+    "Lowest PHY profile that the rate selection may choose. 0 means no "
+    "limit.")
+KEY("mac", "rate_max_profile", K_U8, rate_max_profile, "0", "0..255", "",
+    "Highest PHY profile that the rate selection may choose. 0 means no "
+    "limit.")
+KEY("mac", "rate_metric", K_STR, rate_metric, "goodput",
+    "goodput | energy", "",
+    "What the rate selection minimises: goodput the time per delivered "
+    "bit, energy the energy per delivered bit, weighted with [mac] "
+    "rate_tx_power_ratio.")
+KEY("mac", "ack_ber", K_BOOL, ack_ber, "no", "yes | no", "",
+    "Put the bit error rate byte into the ACK, which [mac] rate = "
+    "softrate-v uses.")
+KEYS("mac", "relay", "off", "off | auto | all", "",
+    "Relay through the hotspot, for the roles hotspot and client. auto "
+    "lets a hotspot relay between its clients and a client send through "
+    "the hotspot what is for a station it does not hear, and all sends "
+    "all unicast of a client for other stations through the hotspot.")
+KEY("mac", "cope", K_BOOL, cope, "no", "yes | no", "",
+    "COPE network coding: the hotspot combines two packets queued for "
+    "relay in opposite directions into one burst with XOR. It needs [mac] "
+    "relay on the hotspot and on both clients.")
+KEY("mac", "rts_threshold", K_U32, rts_threshold, "0", "0..4294967295",
+    "bytes",
+    "The station sends an MPDU of this size or longer after an RTS/CTS "
+    "exchange, and for an aggregate it compares the sum of its MPDUs with "
+    "the threshold. 0 means off, and a value in [profile N] rts_threshold "
+    "takes precedence.")
+KEY("mac", "frag_threshold", K_U32, frag_threshold, "0", "0..4294967295",
+    "bytes",
+    "Largest MPDU, so that a longer MSDU is fragmented, in the fewest "
+    "fragments of equal size. 0 means the largest MPDU of the PHY, and a "
+    "value in [profile N] frag_threshold takes precedence.")
+KEY("mac", "max_burst_ms", K_U32, max_burst_ms, "0", "0..4294967295", "ms",
+    "Longest time the station holds the channel. 0 means 1000 ms, and the "
+    "TX watchdog follows it unless [safety] tx_watchdog_ms is set.")
+KEY("mac", "duty_cycle_pct", K_U8, duty_cycle_pct, "0", "0..100", "%",
+    "Limit of the share of time that the transmitter is on, averaged over "
+    "[mac] duty_window_ms. 0 and 100 mean no limit.")
+KEY("mac", "duty_window_ms", K_U32, duty_window_ms, "0", "0..4294967295",
+    "ms",
+    "Averaging window of [mac] duty_cycle_pct. 0 means 10000 ms.")
+KEY("mac", "queue_limit", K_U32, queue_limit, "0", "0..4294967295", "",
+    "Largest number of MSDUs in the queue of the MAC. 0 means 32.")
+KEY("mac", "msdu_lifetime_ms", K_U32, msdu_lifetime_ms, "0",
+    "0..4294967295", "ms",
+    "An MSDU that has waited longer than this in the MAC is dropped. 0 "
+    "means the value of the profile: 30000 ms on profile 1, where eight "
+    "copies of a long frame take several seconds, and 10000 ms on the "
+    "others. [profile N] msdu_lifetime_ms takes precedence.")
+KEY("mac", "neighbour_timeout_ms", K_U32, neighbour_timeout_ms, "0",
+    "0..4294967295", "ms",
+    "A neighbour that is not heard for this long leaves the neighbour "
+    "table. 0 means 3.5 times the HELLO interval that the neighbour "
+    "announced.")
+KEY("mac", "callsign_all", K_BOOL, callsign_all, "no", "yes | no", "",
+    "Put the callsign field (11 bytes) into every frame that the station "
+    "sends, for administrations that want the callsign in each frame. All "
+    "stations of a network should use the same setting, because it "
+    "changes the airtime of the ACK, and it needs [station] callsign.")
+KEY("mac", "access_active_ms", K_U32, access_active_ms, "0",
+    "0..4294967295", "ms",
+    "With [mac] access = order, a station keeps its slot at least this "
+    "long after its last exchange, and at most ten times as long. 0 means "
+    "2000 ms.")
+KEY("mac", "access_open", K_U8, access_open, "0", "0..255", "",
+    "With [mac] access = order, the slot for all other stations comes "
+    "first after every Nth exchange, else last. 0 means 2, 1 means always "
+    "and 255 means never.")
+KEY("mac", "rdg_chain_ms", K_U32, rdg_chain_ms, "0", "0..4294967295", "ms",
+    "The two stations of a link take turns through reverse direction "
+    "grants while the exchange is shorter than this, but only when no "
+    "third station holds a slot of the access order or took part in an "
+    "exchange in the last two times [mac] access_active_ms, also as the "
+    "station that answers. 0 means 500 ms, and 1 means one grant only.")
+KEY("mac", "qos_agg_cap_ms", K_U32, qos_agg_cap_ms, "0", "0..4294967295",
+    "ms",
+    "With [mac] qos = yes, the lower classes fill an aggregate only up to "
+    "this airtime while interactive MSDUs are queued. 0 means 100 ms.")
+KEY("mac", "qos_target_ms", K_U32, qos_target_ms, "0", "0..4294967295", "ms",
+    "CoDel target delay of the traffic classes. 0 means the time of one "
+    "exchange of the longest MPDU on the profile.")
+KEY("mac", "qos_interval_ms", K_U32, qos_interval_ms, "0", "0..4294967295",
+    "ms",
+    "CoDel interval of the traffic classes. 0 means four times the CoDel "
+    "target ([mac] qos_target_ms).")
+KEY("mac", "slot_us", K_U32, slot_us, "0", "0..4294967295", "us",
+    "Slot time of the channel access. 0 means the value that the MAC "
+    "derives from the block length, [mac] turnaround_us and the latency "
+    "of the carrier sense.")
+KEY("mac", "sifs_us", K_U32, sifs_us, "0", "0..4294967295", "us",
+    "Short interframe space before a response. 0 means [mac] "
+    "turnaround_us.")
+KEY("mac", "difs_us", K_U32, difs_us, "0", "0..4294967295", "us",
+    "Interframe space before a new channel access. 0 means the value that "
+    "the MAC derives from SIFS, the receiver latency, the block length "
+    "and the slot time.")
+KEY("mac", "eifs", K_BOOL, eifs, "yes", "yes | no", "",
+    "After a frame that the receiver could not decode, the station waits "
+    "the extended interframe space before it accesses the channel. no "
+    "ignores such frames.")
+KEY("mac", "ack_on_data_profile", K_BOOL, ack_on_data_profile, "yes",
+    "yes | no", "",
+    "ACK, BLOCK_ACK and CTS go on the profile of the frame they answer. "
+    "The rate selection of [mac] rate needs it.")
+KEY("mac", "rate_tx_power_ratio", K_DBL, rate_tx_power_ratio, "1.67",
+    "number", "",
+    "With [mac] rate_metric = energy, the power that the station draws "
+    "more while it is keyed, over the power it draws all the time (1.67 "
+    "is 3.0 W over 1.8 W).")
+KEY("mac", "rate_loss_db", K_DBL, rate_loss_db, "0", "number", "dB",
+    "An exchange without any response lowers the link estimate of the "
+    "rate selection by this much for each failure in a row. 0 means "
+    "3 dB.")
+KEY("mac", "rate_fresh_ms", K_U32, rate_fresh_ms, "0", "0..4294967295", "ms",
+    "The rate selection uses a report of the neighbour as it is up to "
+    "this age and lowers it after that, until [mac] rate_stale_ms. 0 "
+    "means 2000 ms.")
+KEY("mac", "rate_stale_ms", K_U32, rate_stale_ms, "0", "0..4294967295", "ms",
+    "At this age a report of the neighbour is dropped, and fartd sends "
+    "the next frame on the first profile of the rate table, which "
+    "tolerates the weakest link. 0 means 10000 ms.")
+KEY("mac", "rate_outer_loop", K_BOOL, rate_outer_loop, "yes", "yes | no",
+    "",
+    "The rate selection corrects the curve of each profile by the losses "
+    "it sees beyond the expected ones. no switches the correction off.")
+KEY("mac", "rate_probe_every", K_U8, rate_probe_every, "0", "0..255", "",
+    "Every Nth exchange tries the next faster profile while its expected "
+    "loss is between 2 and 95 percent, so that the outer loop can measure "
+    "the loss observed on that profile. 0 means never.")
+KEY("mac", "rate_hold_retry", K_BOOL, rate_hold_retry, "no", "yes | no", "",
+    "The first retransmission of an MPDU keeps the profile of the first "
+    "attempt, so that a receiver with Chase combining can add the two "
+    "bursts.")
+KEY("mac", "hello", K_BOOL, hello, "yes", "yes | no", "",
+    "no sends no identification frames at all. For tests.")
+
+SECTION("net",
+    "The IP interface of the station on the radio link (a TUN interface), "
+    "its addresses, the header compression and the static map of IP "
+    "addresses to node addresses.")
+KEYS("net", "ipv4", "none", "none | auto | A.B.C.D[/1..30]", "",
+    "IPv4 address of the station on the radio link, also announced in the "
+    "HELLO. auto is 10.73.H.L/16 from the node address H.L and follows "
+    "it, an address without a prefix length gets /24, and none means no "
+    "IPv4 address. A client that asks its hotspot for IPv4 must have "
+    "none.")
+KEYS("net", "ipv6", "auto", "auto | link-local | off | PREFIX/64", "",
+    "IPv6 on the radio link. auto (or link-local) gives the link-local "
+    "address fe80::ff:fe00:NNNN from the node address and, on a client, "
+    "an address in the prefix of the hotspot, a PREFIX/64 adds "
+    "PREFIX::ff:fe00:NNNN, and off drops IPv6. The node address in the "
+    "address is the whole neighbour mapping, so no neighbour discovery "
+    "goes on air.")
+KEY("net", "tun", K_BOOL, tun, "yes", "yes | no", "",
+    "Create the TUN interface ([net] tun_name) that carries the IP "
+    "traffic of the station. no runs without it, as the option --no-tun "
+    "does.")
+KEY("net", "tun_name", K_STR, tun_name, "radio0",
+    "interface name, up to 15 characters", "",
+    "Name of the TUN interface.")
+KEY("net", "configure_if", K_BOOL, configure_if, "yes", "yes | no", "",
+    "fartd sets the address, the netmask, the MTU and the link state of "
+    "the interface. no leaves that to the system.")
+KEYS("net", "peer", "-", "A.B.C.D[/LEN] NODE | IPV6[/LEN] NODE", "",
+    "Static map entry: an IPv4 address or subnet, or an IPv6 address or "
+    "prefix, that is reached through the node address NODE. The key can "
+    "repeat for up to 32 entries, a neighbour that sends HELLO needs "
+    "none, and 'fartctl route add' adds entries at run time.")
+KEYS("net", "ipv6_gateway", "none", "none | node address", "",
+    "Node that takes the IPv6 datagrams for which no rule gives a node "
+    "address. none means that such datagrams are dropped.")
+KEYS("net", "hc", "auto", "auto | on | off", "",
+    "IP header compression (FART-HC, RFC 6282 for IPv6) towards the "
+    "neighbours that announce it. auto takes the value of the profile, on "
+    "for the 25 kHz profiles 1 to 6 and off for 7 to 13, and [profile N] "
+    "hc takes precedence.")
+KEY("net", "ula", K_BOOL, ula, "yes", "yes | no", "",
+    "The unique local prefix of the callsign, fdGG:GGGG:GGGG::/48, in "
+    "which the station is ::1 and its wired network is subnet [lan] "
+    "ula_subnet. Every "
+    "station that hears the callsign routes the prefix here, and it needs "
+    "a callsign and IPv6.")
+KEY("net", "mtu", K_U32, mtu, "0", "0 | 68..2304", "bytes",
+    "MTU of the interface. 0 means 1500 bytes or the largest MSDU of the "
+    "MAC, whichever is smaller.")
+KEY("net", "txqueuelen", K_U32, txqueuelen, "0", "0..4294967295", "",
+    "Queue of the interface in packets. 0 means about 1.5 s of airtime of "
+    "full frames, at least 4 and at most 100 packets.")
+KEY("net", "tun_backlog", K_U32, tun_backlog, "2", "0..4294967295", "",
+    "Without traffic classes ([mac] qos = no), fartd reads from the "
+    "interface while the MAC holds fewer MSDUs than this, and the rest "
+    "waits in the queue of the kernel. It is raised to the agg_max_frames "
+    "of the profile, and 0 counts as 1.")
+KEY("net", "nd_filter", K_BOOL, nd_filter, "yes", "yes | no", "",
+    "Drop neighbour discovery and MLD datagrams before they go on air. no "
+    "is for measurements only.")
+KEY("net", "netfilter_cmd", K_STR, netfilter_cmd, "fart-uplink",
+    "path or program name, up to 255 characters", "",
+    "Program that sets the NAT rules of the kernel for [uplink] ipv4 = nat "
+    "and [lan] ipv4 = nat. fartd runs it with the word start or stop and "
+    "the settings in its environment, and it switches the forwarding on "
+    "only after start has ended without an error. A name without a slash "
+    "is searched in PATH, and empty means no program, which these two "
+    "settings then cannot use.")
+
+SECTION("lan",
+    "The wired network behind the station, for example the USB network of "
+    "a laptop, for which fartd is the IPv6 router. It is never the radio "
+    "link.")
+KEYS("lan", "interface", "none", "none | interface name", "",
+    "Wired network interface behind the station, for example usb0. none "
+    "means that the station has no wired network, and the interface must "
+    "not be [net] tun_name.")
+KEYS("lan", "prefix", "auto", "auto | PREFIX/64", "",
+    "Prefixes of the wired network. auto means the subnet [lan] "
+    "ula_subnet of the unique local prefix of the callsign and, on a "
+    "client, the prefix from the hotspot, and a PREFIX/64 adds that "
+    "prefix.")
+KEY("lan", "ula_subnet", K_U16, lan_ula_subnet, "1", "1..0xFFFF", "",
+    "Subnet of the unique local prefix of the callsign for the wired "
+    "network, fdGG:GGGG:GGGG:N::/64. Two instances of fartd with the same "
+    "callsign on one host share the prefix, so when both have a wired "
+    "network, each needs its own subnet.")
+KEY("lan", "ra_interval_s", K_U32, lan_ra_interval_s, "30", "4..1800", "s",
+    "Interval of the router advertisements on the wired network.")
+KEY("lan", "forward", K_BOOL, lan_forward, "yes", "yes | no", "",
+    "fartd switches the IPv6 forwarding of the kernel on, and off again "
+    "at the end.")
+KEYS("lan", "default_route", "auto", "auto | yes | no", "",
+    "Default route for the hosts of the wired network. auto announces it "
+    "when the station has one through its hotspot.")
+KEYS("lan", "ipv4", "off", "off | nat", "",
+    "IPv4 for the hosts of the wired network of a client. With nat the "
+    "client forwards their datagrams to the radio link behind the address "
+    "that the hotspot gave it, while it has one: [net] netfilter_cmd sets "
+    "the NAT and fartd switches the IPv4 forwarding of both interfaces on. "
+    "off forwards no IPv4. nat needs the role client, and the hosts need "
+    "an IPv4 address and a default route through the client, which fartd "
+    "does not give them.")
+
+SECTION("auth",
+    "Signed control frames with Ed25519 keys. The control frames are "
+    "HELLO, BEACON, LEAVE, JOIN, ACCEPT and REJECT, while DATA, ACK and "
+    "the other frames carry no signature. FART signs, it never encrypts, "
+    "so every frame stays readable for every station.")
+KEY("auth", "sign", K_BOOL, auth_sign, "yes", "yes | no", "",
+    "Sign the control frames of the station with its key. It needs "
+    "[station] callsign, because the key is bound to the callsign, and no "
+    "sends no signature.")
+KEYS("auth", "mode", "verify-if-known", "off | verify-if-known | require",
+    "",
+    "What the station asks of the control frames of the other stations. "
+    "off checks no signature. verify-if-known lets a station without a "
+    "key, or with a key that is not known, pass as not verified, and it "
+    "pins every station with a verified key: only a control frame with a "
+    "good signature of that key can use its callsign, or come from its "
+    "node address while the station is a neighbour, a client or the "
+    "hotspot of this station. require accepts only stations with a "
+    "verified key and pins them in the same way. A frame that breaks a "
+    "pin is dropped, logged as a warning and counted in the auth_pin "
+    "fields of fartctl auth. The IPv4 address that a pinned station "
+    "announces stays with it: the claim of another station is refused "
+    "and counted in claim_refused of fartctl net, and a datagram with "
+    "that source address from another station is dropped. DATA frames "
+    "and acknowledgements are not signed in any mode. A station with a new "
+    "key stays out until the operator removes its old key and confirms "
+    "the new one.")
+KEY("auth", "key", K_STR, auth_key, "", "path, up to 255 characters", "",
+    "Secret key file of the station (32 bytes, mode 0600). Empty means "
+    "fartd-NAME.key in the working directory when [auth] sign = yes, and "
+    "fartd makes the key at its start when the file is missing.")
+KEY("auth", "known_keys", K_STR, known_keys, "",
+    "path, up to 255 characters", "",
+    "File of the keys of the other stations, one line 'CALLSIGN PUBKEY "
+    "[hotspot] [deny] [heard]' per key. A callsign has one verified key, "
+    "which is a key without the marks deny and heard, and fartd refuses a "
+    "file with two of them. Empty means fartd-NAME.known_keys "
+    "in the working directory unless [auth] mode = off, and fartd adds "
+    "each key it hears with the mark heard.")
+KEY("auth", "enroll", K_BOOL, auth_enroll, "yes", "yes | no", "",
+    "Ask a station whose key is not known for its public key "
+    "(KEY_REQUEST), so that the operator can verify it. no takes the keys "
+    "from the file only.")
+KEY("auth", "state_file", K_STR, auth_state_file, "",
+    "path, up to 255 characters", "",
+    "File that keeps the replay state over a restart: the last signature "
+    "counter of this station and the last counter of each verified key. Empty "
+    "means none, and then a restart with a clock that went back makes the "
+    "other stations drop the frames of this station.")
+KEY("auth", "max_skew_s", K_U32, auth_max_skew_s, "0", "0..4294967295", "s",
+    "Drop signatures whose time differs from the clock of this station by "
+    "more than this. 0 means off, and a value needs clocks that agree "
+    "(NTP or GNSS).")
+
+SECTION("hotspot",
+    "Settings for [station] role = hotspot: the BEACON, the leases and the "
+    "address pools for the clients.")
+KEY("hotspot", "network_name", K_STR, net_name, "",
+    "printable ASCII without a blank, up to 32 characters", "",
+    "Name of the network, sent in the BEACON. The other stations drop a "
+    "BEACON whose name has a blank, a control character or a byte "
+    "outside ASCII, because the name goes into their logs and the "
+    "answers of fartctl.")
+KEYS("hotspot", "beacon_mode", "silent", "silent | silent-id | periodic", "",
+    "silent sends no BEACON while no client is present and answers the "
+    "probe of a client with one BEACON, silent-id adds an identification "
+    "BEACON every [hotspot] id_interval_s, and periodic beacons all the "
+    "time.")
+KEYS("hotspot", "ipv4_pool", "none", "none | FIRST-LAST", "",
+    "IPv4 addresses for the clients, client number k (from 0) gets the "
+    "address FIRST + k. The pool must be inside the subnet of [net] ipv4, "
+    "and the clients get its prefix length, which must be 16 or more "
+    "because a client takes no shorter prefix from a hotspot.")
+KEYS("hotspot", "gateway", "self", "self | none | A.B.C.D", "",
+    "IPv4 gateway that the hotspot gives its clients. self is the address "
+    "of the hotspot, and none gives no gateway. An address must be in the "
+    "subnet of [net] ipv4 and be neither its network nor its broadcast "
+    "address, because a client takes no other gateway.")
+KEYS("hotspot", "ipv6_pool", "none", "none | PREFIX/32..127", "",
+    "IPv6 prefix from which client k gets the sub-prefix k + 1 of length "
+    "[hotspot] ipv6_client_len, while sub-prefix 0 is the radio link. "
+    "With IPv6 on the radio link the prefix must be /64 or shorter, and "
+    "'fartctl pool6' replaces it at run time. A client takes no pool "
+    "shorter than /32 from a hotspot, so fartd refuses one.")
+KEY("hotspot", "ipv6_client_len", K_U8, pool_ipv6_client_len, "0", "0..128",
+    "",
+    "Length of the prefix that each client gets from [hotspot] ipv6_pool, "
+    "48 or more and longer than the prefix of the pool. When it is 0 at "
+    "the ipv6_pool line, that line sets it to 64, and 0 after that line "
+    "means no IPv6 pool.")
+KEYS("hotspot", "dtn_ipn", "none", "none | FIRST-LAST", "",
+    "DTN node numbers (ipn:N.0) for the clients, from 1, client k gets "
+    "FIRST + k.")
+KEY("hotspot", "dtn_domain", K_STR, dtn_domain, "",
+    "a host name of a-z, 0-9, '.' and '-', up to 39 characters", "",
+    "DTN names for the clients, of the form dtn://CALLSIGN.DOMAIN/. Empty "
+    "means no DTN names. The domain is a host name in lower case. The "
+    "callsign part is the callsign in lower case with '_' in the place of "
+    "a '/', for example dtn://n0call_p.fart.example/ for N0CALL/P. The "
+    "'_' is no character of a host name, but a DTN node name may have it, "
+    "and no callsign has one, so two callsigns never get the same name.")
+KEY("hotspot", "beacon_interval_ms", K_U32, beacon_interval_ms, "0",
+    "0..4294967295", "ms",
+    "Interval of the BEACON while the hotspot is awake. 0 means [mac] "
+    "hello_interval_ms, and a value also sets the HELLO interval of the "
+    "hotspot.")
+KEY("hotspot", "id_interval_s", K_U32, id_interval_s, "0", "0..4294967295",
+    "s",
+    "With [hotspot] beacon_mode = silent-id, the interval of the "
+    "identification BEACON while the hotspot is silent. 0 means 600 s, "
+    "and a longer interval counts as 600 s.")
+KEY("hotspot", "presence_timeout_ms", K_U32, presence_timeout_ms, "0",
+    "0..4294967295", "ms",
+    "A client with a lease counts as present for this time after its last "
+    "frame, and the silent modes stop beaconing when no client is "
+    "present. 0 means 3.5 HELLO intervals of the client.")
+KEY("hotspot", "challenge_lifetime_s", K_U32, challenge_lifetime_s, "0",
+    "0..4294967295", "s",
+    "A JOIN must answer a BEACON challenge that is not older than this. 0 "
+    "means 60 s, and a value above 65535 s counts as 65535 s.")
+KEY("hotspot", "lease_time_s", K_U32, lease_time_s, "0", "0..4294967295",
+    "s",
+    "Lease time of a client, which renews its lease at half of it. 0 "
+    "means 600 s.")
+KEY("hotspot", "open", K_BOOL, hotspot_open, "no", "yes | no", "",
+    "With no the network is closed: the hotspot runs the policy require "
+    "whatever [auth] mode says, so only a station whose key is verified "
+    "in the known-keys file can join. With yes any station with a "
+    "callsign can join, [auth] mode decides what the hotspot checks, and "
+    "[auth] mode = require is then an error.")
+KEYS("hotspot", "dns", "none", "none | self | up to 3 IPv4 and 2 IPv6 addresses",
+    "",
+    "DNS servers that the hotspot gives its clients in the ACCEPT, "
+    "separated by commas. self is the IPv4 address of the hotspot on the "
+    "radio link, which needs a resolver on the hotspot that listens "
+    "there, because fartd has none. The IPv4 servers need [hotspot] "
+    "ipv4_pool, the IPv6 servers [hotspot] ipv6_pool, and none sends no "
+    "DNS server.")
+
+SECTION("client",
+    "Settings for [station] role = client: the network it joins, what the "
+    "client asks the hotspot for, the probing of a silent hotspot and the "
+    "routes through the hotspot.")
+KEYS("client", "network", "any",
+    "any | printable ASCII without a blank, up to 32 characters",
+    "",
+    "Name of the network that the client joins, as the hotspot sends it "
+    "in its BEACON. With any the client joins the best network it hears: "
+    "a hotspot with a verified key first, then one that offers all of "
+    "[client] request, then the one with the highest SNR. The command "
+    "'fartctl network' changes it at run time.")
+KEYS("client", "request", "ipv4", "a list of ipv4, ipv6, ipn, dtn", "",
+    "What the client asks the hotspot for, separated by commas: ipv4 an "
+    "IPv4 address, ipv6 a prefix, ipn a DTN node number and dtn a DTN "
+    "name.")
+KEYS("client", "route", "-", "A.B.C.D/1..32 | default | PREFIX/LEN | none",
+    "",
+    "Route through the gateway of the hotspot, added with the address, up "
+    "to 4 entries. default is the IPv4 default route, an IPv6 route goes "
+    "through the link-local address of the hotspot, and none clears the "
+    "list.")
+KEY("client", "route_metric", K_U16, route_metric, "2048", "0..32766", "",
+    "Kernel metric of the routes of [client] route, IPv4 and IPv6. The "
+    "default 2048 is above the metrics that DHCP and router "
+    "advertisements give the default route of an Ethernet or a wireless "
+    "network (100 to 1024), so the default route through the hotspot only "
+    "applies to a host that has no other one. A lower value, for example "
+    "0, makes the hotspot the default route of the host while the client "
+    "is associated.")
+KEY("client", "join_timeout_ms", K_U32, join_timeout_ms, "0",
+    "0..4294967295", "ms",
+    "How long the client waits for ACCEPT or REJECT after a JOIN before "
+    "it tries again later. 0 means 3000 ms.")
+KEY("client", "scan_max_ms", K_U32, scan_max_ms, "0", "0..4294967295", "ms",
+    "Longest interval between two probes for a silent hotspot, which come "
+    "after 1, 2, 4 and more seconds. 0 means 30000 ms.")
+KEY("client", "assoc_hello_interval_ms", K_U32, assoc_hello_interval_ms,
+    "60000", "0..4294967295", "ms",
+    "HELLO interval while the client is associated, which can be long "
+    "because the BEACON of the hotspot keeps the lease. 0 means [mac] "
+    "hello_interval_ms.")
+
+SECTION("uplink",
+    "Settings for [station] role = hotspot: the network to which the "
+    "hotspot forwards the IP datagrams of its clients, for example an "
+    "Ethernet, a wireless network, the USB network of a laptop or the "
+    "radio of another instance of fartd. fartd forwards and translates "
+    "addresses, it never filters: a firewall is the job of the "
+    "administrator of the host.")
+KEYS("uplink", "interface", "none", "none | auto | interface name", "",
+    "Network interface of the uplink. auto is the interface of the IPv4 "
+    "default route, which fartd reads again every 5 s, and none means "
+    "that the hotspot forwards nothing. An interface that is not there or "
+    "not up yet does not stop the station, and it must not be [net] "
+    "tun_name.")
+KEYS("uplink", "ipv4", "routed", "routed | nat | off", "",
+    "IPv4 between the clients and the uplink. With routed the datagrams "
+    "keep their addresses, so the network of the uplink needs a route to "
+    "the subnet of [net] ipv4 through this station, as in the AMPRNet or "
+    "the HAMNET. With nat the hotspot sends them from its own address on "
+    "the uplink, set by [net] netfilter_cmd. off forwards no IPv4.")
+KEYS("uplink", "ipv6", "routed", "routed | off", "",
+    "IPv6 between the clients and the uplink. routed forwards the "
+    "prefixes of [hotspot] ipv6_pool, which helps only for a pool that "
+    "the uplink routes to this station. off forwards no IPv6, and it is "
+    "required when the interface is also [lan] interface.")
+KEY("uplink", "forward", K_BOOL, uplink_forward, "yes", "yes | no", "",
+    "fartd switches the forwarding of the kernel on for the radio link "
+    "and the uplink, and puts back at the end what it changed. With no it "
+    "changes no setting of the kernel, for a router that sets its "
+    "forwarding itself.")
+
+SECTION("monitor",
+    "A copy of every MPDU to a UDP port, for Wireshark with the FART "
+    "dissector.")
+KEY("monitor", "monitor_udp", K_STR, monitor_udp, "",
+    "host, host:port or :port, up to 4 separated by commas", "",
+    "Destinations of a copy of every MPDU (sent, received, also with a "
+    "bad CRC). A missing port is 17017 and a missing host 127.0.0.1, and "
+    "empty means off.")
+
+SECTION("control",
+    "The control socket that fartctl talks to.")
+KEY("control", "socket", K_STR, control, "", "path, or none", "",
+    "Path of the control socket, up to 107 characters. Empty means "
+    "fartd-NAME.ctl in the working directory, and none means no control "
+    "socket.")
+
+SECTION("safety",
+    "Limits that stop the transmitter: the switch of the operator, the "
+    "CPU temperature, the TX watchdog and the idle timeout.")
+KEY("safety", "tx_enable", K_BOOL, tx_enable, "yes", "yes | no", "",
+    "Transmitter switch of the operator at the start. no means receive "
+    "only until 'fartctl tx on'.")
+KEY("safety", "max_cpu_temp_c", K_DBL, max_cpu_temp_c, "85", "number",
+    "degC",
+    "The transmitter is inhibited above this CPU temperature and comes "
+    "back 5 degC below it. 0 means no check.")
+KEY("safety", "cpu_temp_path", K_STR, cpu_temp_path, "",
+    "path, up to 107 characters", "",
+    "Sysfs file of the CPU temperature in millidegrees Celsius. Empty "
+    "means the thermal zone of type cpu-thermal, and a machine without "
+    "one has no temperature check.")
+KEY("safety", "tx_watchdog_ms", K_U32, tx_watchdog_ms, "0", "0..4294967295",
+    "ms",
+    "Longest time the transmitter may stay keyed. 0 means [mac] "
+    "max_burst_ms plus 10 percent, and the alsa backend keeps a "
+    "second limit 300 ms above it.")
+KEY("safety", "idle_tx_timeout_s", K_U32, idle_tx_timeout_s, "0",
+    "0..4294967295", "s",
+    "The transmitter is inhibited after this time without local traffic "
+    "(a datagram from the interface or the test generator), and the next "
+    "local traffic enables it again. 0 means off.")
+
+SECTION("test",
+    "The test traffic generator, the burst log and the tap of the received "
+    "samples.")
+KEYS("test", "traffic", "off", "off | DST,RATE_PPS,SIZE[,COUNT[,echo|udp]]", "",
+    "Test traffic generator: MSDUs of SIZE bytes (16 to 2304) to the node "
+    "DST at RATE_PPS per second, where 0 means saturated. COUNT stops it "
+    "after that many MSDUs, and echo makes the receiver send each one "
+    "back for the round-trip time (RTT). udp in its place sends UDP "
+    "datagrams of SIZE bytes (44 or more) through the IP adapter to the "
+    "IPv4 address that DST announced. For tests.")
+KEY("test", "burst_log", K_STR, burst_log, "", "path, up to 107 characters", "",
+    "File of the burst log: one line for every burst that the station "
+    "sends, for every burst whose sync word its receiver found (decoded, "
+    "or dropped with the reason), for every gap in the received samples "
+    "and for every fault of the radio, with the station sample index, the "
+    "header as sent or as decoded, how the equaliser of the header was "
+    "trained, the estimates of the receiver, the TX level, the receiver "
+    "settings and the MPDU. With the log of the other station and a "
+    "recording it gives every burst sent an outcome and its place in the "
+    "samples, for measurements and for training data. Empty means off, "
+    "which costs nothing. The command burstlog starts and stops it at run "
+    "time.")
+KEY("test", "burst_log_bytes", K_BOOL, burst_log_bytes, "yes", "yes | no", "",
+    "The burst log writes the MPDU in hex on the lines of the bursts sent "
+    "and of the bursts received with a good CRC. With no it writes only "
+    "the hash of the MPDU, which keeps the file small.")
+KEY("test", "burst_log_max_mb", K_DBL, burst_log_max_mb, "64", "0.01 to 4096", "",
+    "Size of one file of the burst log in MiB. At this size the file is "
+    "renamed to PATH.1 (an older PATH.1 to PATH.2 and so on) and a new "
+    "file starts with its own first lines.")
+KEY("test", "burst_log_files", K_U32, burst_log_files, "4", "0..99", "",
+    "Older files of the burst log that are kept (PATH.1 to PATH.N), so the "
+    "log takes at most burst_log_max_mb times this number plus one. 0 keeps "
+    "only the file that is written.")
+KEY("test", "iq_tap", K_STR, iq_tap, "", "path, up to 107 characters", "",
+    "File for the received samples passed to the PHY, as complex float32 "
+    "(8 bytes per sample) with zeros for blanked blocks. Empty means off. "
+    "For debugging.")
+
+SECTION("busy",
+    "The busy channel detector: how much of the last seconds the channel "
+    "carried signals that are not FART frames, and whether a steady "
+    "carrier sits in the channel. FART frames that the PHY decodes, also "
+    "those of another network, never count. The command 'busy' shows the "
+    "state.")
+KEY("busy", "share_pct", K_DBL, busy_share_pct, "20", "above 0, up to 100", "%",
+    "The channel counts as busy when foreign signals filled this share of "
+    "the blocks of the window.")
+KEY("busy", "clear_pct", K_DBL, busy_clear_pct, "10", "0 to below share_pct",
+    "%",
+    "A busy channel counts as clear again when the share of foreign "
+    "signals is at or below this value and no carrier is seen, so that "
+    "the state does not flicker around one value.")
+KEY("busy", "window_s", K_U32, busy_window_s, "10", "3..60", "s",
+    "Length of the window of the share and of the carrier test, in "
+    "seconds. The state is evaluated once per second.")
+KEY("busy", "carrier_db", K_DBL, busy_carrier_db, "15", "3..60", "dB",
+    "Carrier test: the channel is busy when a steady foreign signal at "
+    "least 3 kHz wide lies this far above the noise inside the occupied "
+    "bandwidth (the level that every bin of such a run exceeds, over the "
+    "25th percentile of the bins), and it stays busy until that value "
+    "falls 3 dB below this limit, so that a signal at the limit does not "
+    "switch the state every second. Spurs of one or two bins do not "
+    "count, however strong. While it sees such a signal, the station does "
+    "not transmit and the noise floor of the carrier sense stands still, "
+    "so that the signal does not become the noise floor.")
+KEY("busy", "snapshot", K_BOOL, busy_snapshot, "no", "yes | no", "",
+    "When the state turns busy, write an I/Q snapshot of the second before "
+    "and the two seconds after it into [rec] dir, at most one per 10 "
+    "minutes. The field test sets it, the normal configuration does not.")
+
+SECTION("rec",
+    "I/Q recordings of the received samples ('rec start') and the "
+    "snapshots of [busy] snapshot, as SigMF files: the samples as 16 bit "
+    "integer pairs (ci16_le) and a JSON description with the frequency, "
+    "the profile, the attenuators, the gains and the time.")
+KEY("rec", "dir", K_STR, rec_dir, "", "path, up to 255 characters", "",
+    "Directory of the recordings, made when it does not exist. Empty "
+    "means that recordings are off.")
+KEY("rec", "budget_mb", K_U32, rec_budget_mb, "200", "1..4294967295", "",
+    "Megabytes of SigMF data that the directory may hold. A recording "
+    "stops when it reaches the budget, a new one is refused, and fartd "
+    "deletes nothing.")

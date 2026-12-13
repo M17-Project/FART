@@ -1,0 +1,19 @@
+# Known-keys file of fartd ([auth] known_keys). One key per line:
+#
+#   CALLSIGN PUBKEY [hotspot] [deny] [heard] [since=TIME]
+#
+# PUBKEY is the public line that fart-keygen prints (64 hex digits).
+#   hotspot   this key may act as a hotspot (BEACON, ACCEPT, REJECT)
+#   deny      refuse control frames signed with this key
+#   heard     received over the air with this callsign and awaiting
+#             verification ("fartctl trust" removes the mark)
+#   since=T   when the line came into the file, UTC (2026-11-23T01:02:03Z)
+# A callsign has one verified key (a key without deny and heard), and
+# fartd refuses a file with two. Give each device of an operator its own
+# callsign with a suffix, as below. When a station has a new key,
+# "fartctl replace CALLSIGN FINGERPRINT" verifies it and denies the old
+# one in one step, and the new key keeps the hotspot mark of the old one.
+# The two keys below are the public keys of the test vectors 1 and 2 of
+# RFC 8032; their secret keys are public. Do not use them.
+N0CALL   d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a hotspot
+N0CALL-7 3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c
