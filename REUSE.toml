@@ -1,0 +1,112 @@
+version = 1
+SPDX-PackageName = "FART"
+SPDX-PackageSupplier = "Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP"
+SPDX-PackageDownloadLocation = "https://github.com/M17-Project/FART"
+
+# Licence and copyright of the files, for the REUSE tool (https://reuse.software).
+# When several annotations match a file, the last one wins. With the default
+# precedence "closest", an SPDX-License-Identifier line in a file takes priority
+# over this table, and the table fills in what the file does not say.
+
+# Code, build files, configs, scripts and test data of the three authors.
+# third_party/ keeps the notices of its authors, only the CMakeLists.txt
+# there is ours.
+[[annotations]]
+path = [
+    "*",
+    ".github/**",
+    "configs/**",
+    "docker/**",
+    "docs/**",
+    "include/**",
+    "lib/**",
+    "platform/**",
+    "scripts/**",
+    "src/**",
+    "tests/**",
+    "tools/**",
+    "third_party/monocypher/CMakeLists.txt",
+]
+SPDX-FileCopyrightText = "2026 Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Documentation, the brand, the logo files, the drawings and Mr. Nibble.
+# The LaTeX style files in docs/style belong to the documentation as well.
+[[annotations]]
+path = [
+    "**/*.md",
+    "docs/brand/**",
+    "docs/images/**",
+    "docs/getting-started/images/**",
+    "docs/**/*.json",
+    "docs/style/*.sty",
+    "docs/style/*.tex",
+    "docs/style/ham.lua",
+]
+SPDX-FileCopyrightText = "2026 Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# A list of checksums, nothing to protect.
+[[annotations]]
+path = "docs/style/SHA256SUMS"
+SPDX-FileCopyrightText = "2026 Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP"
+SPDX-License-Identifier = "CC0-1.0"
+
+# These files print SPDX lines into the files they generate, and the REUSE
+# tool would read those strings as the licence of the file itself.
+[[annotations]]
+path = [
+    "scripts/phy/gen-ratetab.py",
+    "scripts/phy/ldpc_bg2_gen.py",
+    "tools/web/make-assets.py",
+    "platform/linht/field-ui/dev/psf2c.py",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# CONTRIBUTING.md quotes the SPDX line that a new file starts with.
+[[annotations]]
+path = "CONTRIBUTING.md"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Fonts, each family with the copyright of its authors. The licence texts
+# next to the fonts are unchanged copies and are checked by SHA256SUMS.
+[[annotations]]
+path = "docs/style/fonts/Libertinus*"
+precedence = "override"
+SPDX-FileCopyrightText = "2012-2024 The Libertinus Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "docs/style/fonts/SourceSans3-*"
+precedence = "override"
+SPDX-FileCopyrightText = "2010-2022 Adobe (http://www.adobe.com/)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "docs/style/fonts/SourceCodePro-*"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Adobe (http://www.adobe.com/)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = [
+    "docs/style/fonts/terminus/**",
+    "platform/linht/field-ui/assets/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2010 Dimitar Toshkov Zhekov"
+SPDX-License-Identifier = "OFL-1.1"
+
+# The field UI font, derived from Terminus Font 12x6 by psf2c.py.
+[[annotations]]
+path = "docs/style/fonts/linht/**"
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "2010 Dimitar Toshkov Zhekov",
+    "2026 Vlastimil OK5VAS, Andreas OE3ANC, Wojciech SP5WWP",
+]
+SPDX-License-Identifier = "OFL-1.1"

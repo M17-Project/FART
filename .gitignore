@@ -1,0 +1,21 @@
+/build/
+/build-*/
+*.o
+*.a
+*.pdf
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+__pycache__/
+*.pyc
+# the station key and the known keys that fartd makes in its working
+# directory by default
+fartd-*.key
+fartd-*.key.pub
+fartd-*.known_keys
