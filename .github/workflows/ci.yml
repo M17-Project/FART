@@ -613,7 +613,8 @@ jobs:
   # the operator's manual, chapter "Raspberry Pi with the SX1255 HAT".
   package-rpi:
     needs: [build, sim, wireshark]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))
+    # changes is skipped on a tag; without !cancelled() GitHub skips this job too.
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))) }}
     runs-on: *runner
     timeout-minutes: 45
     env:
@@ -655,7 +656,8 @@ jobs:
   # the run. Docs: the operator's manual, chapter "Install on a LinHT".
   package:
     needs: [build, sim, wireshark, kmod]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))
+    # changes is skipped on a tag; without !cancelled() GitHub skips this job too.
+    if: ${{ !cancelled() && !failure() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))) }}
     runs-on: *runner
     timeout-minutes: 45
     env:
