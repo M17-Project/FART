@@ -53,14 +53,14 @@ static void test_builtin(void)
     /* profile 0 is the default profile of the PHY (1) */
     fd_profile_params_get(&c, 0, &p);
     CHECK(p.agg_max_frames == 16);
-    /* every profile 1 to 13 has a set; other ids have no set and no
+    /* every profile 1 to 15 has a set; other ids have no set and no
      * [profile N] section */
-    for (unsigned id = 1; id <= 13; id++)
+    for (unsigned id = 1; id <= 15; id++)
         CHECK(fd_profile_builtin(id)->set != 0);
     CHECK(fd_profile_section("profile 13") == 13);
-    CHECK(fd_profile_builtin(14)->set == 0);
-    CHECK(fd_profile_section("profile 14") == -1);
-    CHECK(fd_profile_section("profile 15") == -1);
+    CHECK(fd_profile_section("profile 15") == 15);
+    CHECK(fd_profile_builtin(16)->set == 0);
+    CHECK(fd_profile_section("profile 16") == -1);
     CHECK(fd_profile_builtin(31)->set == 0);
     CHECK(fd_profile_builtin(99)->set == 0);
 }

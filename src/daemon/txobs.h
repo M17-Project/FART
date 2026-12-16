@@ -148,6 +148,7 @@ struct fd_txobs {
     int cur;                        /* slot of the observation, -1 = none */
 
     struct otx_track_config tc;
+    otx_real evm_max;               /* gate of the profiles up to 250 kS/s */
     struct otx_config cfg;          /* of the observation                 */
     otx_c32 pair;                   /* the pair of the observed burst    */
     fart_sample_t tx_start;         /* its first sample on air, RX index */

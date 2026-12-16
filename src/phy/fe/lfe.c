@@ -2623,7 +2623,7 @@ static int lfe_params(const struct fart_fe_rx_config *cfg, struct lfe_params *q)
         pr ? fart_phy_linear_profile_get(pr->id) : NULL;
     if (!pr || pr->framing != FART_PHY_FRAMING_LINEAR)
         return -1;
-    if (!lin || lin->sps16 < 32 || lin->sps16 > 16u * LP_MAX_SPS || pr->m < 3 ||
+    if (!lin || lin->sps16 < 24 || lin->sps16 > 16u * LP_MAX_SPS || pr->m < 3 ||
         pr->m > LP_MAX_M || !(pr->bt > 0.0f && pr->bt <= 1.0f) ||
         (lin->bits_per_symbol != 2 && lin->bits_per_symbol != 4 &&
          lin->bits_per_symbol != 6 && lin->bits_per_symbol != 8) ||

@@ -28,7 +28,7 @@ the RF path helper \prog{fart-rpi-ctl} owns the SX1255:
 The sound card \val{SX1255} has the capture device \val{hw:SX1255,0} and the playback device
 \val{hw:SX1255,1}, the defaults of the \val{alsa} backend. The samples are 32-bit stereo (I and Q)
 at 125, 250 or 500\,kS/s, and \FART{} uses 125\,kS/s for the profiles 1 to 6 and 250\,kS/s for the
-profiles 7 to 13. The GPIO lines have the names \val{SX1255\_RESET} and so on, so \prog{gpioinfo}
+profiles 7 to 13 and 500\,kS/s for the profiles 14 and 15. The GPIO lines have the names \val{SX1255\_RESET} and so on, so \prog{gpioinfo}
 shows them.
 
 \prog{fart-rpi-ctl} speaks the same line protocol as the helper of the LinHT

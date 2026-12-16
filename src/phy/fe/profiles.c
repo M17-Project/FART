@@ -82,6 +82,14 @@ static const struct fart_phy_profile profiles[] = {
     { 13, "qam256-110k-r34", 250000, 2, 8, 0.25f,
       FART_PHY_FEC_CONV_R34, FART_PHY_CODE_LDPC, 1600, 110290.0,
       FART_PHY_FRAMING_LINEAR },
+    /* class 350k (experimental): 333.3 kBd at 500 kS/s, 1.5 samples per
+     * symbol, roll-off 0.2, 2 Mbit/s raw with 64-QAM. */
+    { 14, "qam64-350k-r34", 500000, 1, 8, 0.2f,
+      FART_PHY_FEC_CONV_R34, FART_PHY_CODE_LDPC, 1600, 356689.0,
+      FART_PHY_FRAMING_LINEAR },
+    { 15, "qam64-350k-r56", 500000, 1, 8, 0.2f,
+      FART_PHY_FEC_LDPC_R56, FART_PHY_CODE_LDPC, 1600, 356689.0,
+      FART_PHY_FRAMING_LINEAR },
 };
 #define NPROFILES (sizeof(profiles) / sizeof(profiles[0]))
 
@@ -125,6 +133,8 @@ static const struct fart_phy_linear_profile lin_profiles[] = {
     { 11, 100000, 40,  6,   0.40f,  16 },
     { 12, 100000, 40,  6,   0.40f,  16 },
     { 13, 100000, 40,  8,   0.39f,  16 },
+    { 14, 333333, 24,  6,   0.39f,  16 },
+    { 15, 333333, 24,  6,   0.39f,  16 },
 };
 #define NLIN (sizeof(lin_profiles) / sizeof(lin_profiles[0]))
 

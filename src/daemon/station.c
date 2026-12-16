@@ -3379,7 +3379,7 @@ unsigned fd_rate_config(struct fd_station *st, uint8_t *list,
     tab->points = FART_PHY_RATE_POINTS;
     /* The receiver decodes the profiles of its group: our own and those
      * with a modulator. The ids of a group of linear profiles rise with
-     * the bit rate (2 to 6 and 7 to 13). The GMSK profile 1 has no
+     * the bit rate (2 to 6, 7 to 13, 14 and 15). The GMSK profile 1 has no
      * curves, and so no rate selection. */
     for (unsigned id = 1; id < FD_TXPHY_MAX && n < FART_MAC_RATE_PROFILES;
          id++) {

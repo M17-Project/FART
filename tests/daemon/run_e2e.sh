@@ -1163,7 +1163,7 @@ runtime)
     check "status.freq_corr_hz" "$(val A status.freq_corr_hz)" -eq 120
     check "status.rf_center_hz" "$(val A status.rf_center_hz)" -eq 435000000
     c freq x 2>&1 | grep -q error || fail "freq x must be refused"
-    check "profiles" "$(c profiles | grep -c '^profile id=')" -eq 13
+    check "profiles" "$(c profiles | grep -c '^profile id=')" -eq 15
     # Routes through a neighbour (the subnet of the hosts behind B), as
     # the link mode of a platform adds them. Without TUN only the map.
     c route add 10.73.2.0/24 0x0002 |
@@ -1394,8 +1394,8 @@ HELPER
         fail "B: profile 2 without the rate request"
     wait $ja
     check "B has profile 2" "$(val B status.phy_profile)" -eq 2
-    "$FARTCTL" -s "$DIR/B.ctl" profile 15 2>&1 | grep -q 'unknown profile' ||
-        fail "profile 15 must be refused"
+    "$FARTCTL" -s "$DIR/B.ctl" profile 16 2>&1 | grep -q 'unknown profile' ||
+        fail "profile 16 must be refused"
     ;;
 active)
     # The radio in use or idle, told to the RF path helper ("active 0|1",
