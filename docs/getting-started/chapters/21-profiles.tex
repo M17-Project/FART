@@ -7,11 +7,12 @@
 \section{Profiles}\label{gs:profiles}
 
 A PHY profile is one combination of modulation, error-correcting code and symbol rate. It decides
-how many bits per second a link carries and how weak a signal it still decodes. \FART{} has 13
-profiles in two bandwidth classes, named by the channel that they need. The profiles 1 to 6 of the
+how many bits per second a link carries and how weak a signal it still decodes. \FART{} has 15
+profiles in three bandwidth classes, named by the channel that they need. The profiles 1 to 6 of the
 class \val{25k} send 20.8\,kBd (thousand symbols per second) and occupy 21.5 to 22.3\,kHz, so they
 fit a 25\,kHz channel. The profiles 7 to 13 of the class \val{110k} send 100\,kBd and occupy about
-110\,kHz. Within each class the number rises with the bit rate, and
+110\,kHz. The profiles 14 and 15 of the class \val{350k} are experimental. They send 333.3\,kBd and
+occupy about 330\,kHz. Within each class the number rises with the bit rate, and
 the name of a profile says the same in short: \val{qam16-25k-r34} is 16-QAM in the 25\,kHz class with a code of
 rate 3/4.
 
@@ -32,6 +33,8 @@ rate 3/4.
 11 & 110\,kHz & \val{qam64-110k-r34} & 64-QAM & 3/4 & 600\,kbit/s\\
 12 & 110\,kHz & \val{qam64-110k-r56} & 64-QAM & 5/6 & 600\,kbit/s\\
 13 & 110\,kHz & \val{qam256-110k-r34} & 256-QAM & 3/4 & 800\,kbit/s\\
+14 & 350\,kHz & \val{qam64-350k-r34} & 64-QAM & 3/4 & 2000\,kbit/s\\
+15 & 350\,kHz & \val{qam64-350k-r56} & 64-QAM & 5/6 & 2000\,kbit/s\\
 \bottomrule
 \end{tabularx}
 \capt{The profiles. The raw bit rate is the rate on the air before the error-correcting code, and
@@ -50,8 +53,9 @@ and QAM profiles need some headroom.
 \subsection{Groups of profiles}
 
 A receiver decodes the profiles of its own group, which are the profiles with the same kind of burst
-and the same sample rate. There are three groups: profile 1 alone, the linear profiles 2 to 6 of
-the 25\,kHz class, and the profiles 7 to 13 of the 110\,kHz class. Two stations therefore hear each other when their profiles are
+and the same sample rate. There are four groups: profile 1 alone, the linear profiles 2 to 6 of
+the 25\,kHz class, the profiles 7 to 13 of the 110\,kHz class, and the profiles 14 and 15 of the
+350\,kHz class. Two stations therefore hear each other when their profiles are
 in the same group, and a station on profile 1 does not hear a station on profile 4. Frames with
 many receivers, such as the HELLO, go on the base profile of the station, which is the profile set
 by \key{phy.profile}. With rate selection the base profile should be the slowest profile of the

@@ -30,6 +30,8 @@
 #define CLASS_25K(frames, ms) \
     { .set = FD_PP_AGG_FRAMES | FD_PP_AGG_AIRTIME | FD_PP_HC, \
       .agg_max_frames = (frames), .agg_max_airtime_ms = (ms), HC(true) }
+/* linear profiles, 333 kBd */
+#define CLASS_350K(frames, ms) CLASS_110K(frames, ms)
 #define CLASS_110K(frames, ms) \
     { .set = FD_PP_AGG_FRAMES | FD_PP_AGG_AIRTIME | FD_PP_HC, \
       .agg_max_frames = (frames), .agg_max_airtime_ms = (ms), HC(false) }
@@ -57,6 +59,8 @@ static const struct fd_profile_params builtin[FD_PROFILE_IDS] = {
     [9] = CLASS_110K(16, 250), [10] = CLASS_110K(16, 250),
     [11] = CLASS_110K(16, 250), [12] = CLASS_110K(16, 250),
     [13] = CLASS_110K(16, 250),
+    /* linear profiles, 333 kBd */
+    [14] = CLASS_350K(64, 250), [15] = CLASS_350K(64, 250),
 };
 
 /* The keys of a [profile N] section, with their documentation:

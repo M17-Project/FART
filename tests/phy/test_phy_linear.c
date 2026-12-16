@@ -20,7 +20,7 @@
 #define QAM64H  12u   /* qam64-110k-r56 */
 #define QAM256  13u   /* qam256-110k-r34 */
 #define FIRST   2u
-#define LAST    13u
+#define LAST    15u
 
 static double esn0_to_var(unsigned profile, double esn0_db)
 {
@@ -214,15 +214,15 @@ static void test_profiles(void)
 }
 
 /* Every linear profile has a convolutional code (payload.h; the soft
- * decoder is tested in test_phy_conv), but profile 12, whose rate 5/6
- * is a rate of the LDPC code alone. */
+ * decoder is tested in test_phy_conv), but the profiles 12 and 15, whose
+ * rate 5/6 is a rate of the LDPC code alone. */
 static void test_profile_codes(void)
 {
     for (unsigned id = FIRST; id <= LAST; id++) {
         const struct fart_phy_profile *pr = fart_phy_profile_get(id);
         CHECK(pr->fec == FART_PHY_FEC_CONV_R12 ||
               pr->fec == FART_PHY_FEC_CONV_R34 ||
-              (id == QAM64H && pr->fec == FART_PHY_FEC_LDPC_R56),
+              ((id == QAM64H || id == 15) && pr->fec == FART_PHY_FEC_LDPC_R56),
               "profile %u: code", id);
     }
 }

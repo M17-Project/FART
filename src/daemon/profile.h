@@ -29,7 +29,7 @@
 
 #include "fart/mac.h"
 
-#define FD_PROFILE_IDS 14u /* profile numbers 1..13 */
+#define FD_PROFILE_IDS 16u /* profile numbers 1..15 */
 
 /* Which fields of a set have a value. */
 #define FD_PP_AGG_FRAMES   0x0001u
@@ -110,7 +110,7 @@ int fd_profile_params_set(struct fd_profile_params *p, const char *key,
                           const char *val, char *err, size_t errlen);
 
 /* Parse the name of a profile section: "profile 8" or "profile8".
- * Returns the number 1..13, 0 if `section` is not a profile section,
+ * Returns the number 1..15, 0 if `section` is not a profile section,
  * -1 for a bad number. */
 int fd_profile_section(const char *section);
 

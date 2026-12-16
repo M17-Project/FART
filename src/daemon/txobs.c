@@ -34,6 +34,8 @@
 #define BOOT_MS        2.0
 #define BOOT_MIN       512u
 #define BOOT_MPDU      96u
+/* EVM gate of a result above 250 kS/s, power: -13 dB */
+#define EVM_MAX_WIDE   0.05
 /* AdcTemp codes per full scale (txobs.h) */
 #define TEMP_LSB       256.0
 /* A bootstrap that keeps failing: a warning at most this often. */
@@ -392,6 +394,7 @@ void fd_txobs_start(struct fd_station *st)
     o->lo_steps = st->cfg.tx_dc_lo_steps;
     snprintf(o->store, sizeof(o->store), "%s", st->cfg.tx_dc_store);
     otx_track_config_default(&o->tc);
+    o->evm_max = o->tc.evm_max;
     o->tc.boot_shots = (uint8_t)(st->cfg.tx_dc_boot_shots ?
                                  st->cfg.tx_dc_boot_shots : 1);
     if (fd_txobs_load(st) != 0)
@@ -471,6 +474,11 @@ static int mark(struct fd_station *st, struct fd_txobs_slot *s, uint8_t k,
     c->rot.re = (otx_real)cos(w);
     c->rot.im = (otx_real)(o->rot_sign * sin(w));
     c->corr_len = 256;
+    /* The filters of the SX1255 shape a signal of 350 kHz at 500 kS/s more
+     * than the three taps of the fit follow: -16 dB on a LinHT, where the
+     * narrower profiles have -27 to -38 dB. A wrong delay gives 0 dB. */
+    o->tc.evm_max = st->info.sample_rate > 250000 ? (otx_real)EVM_MAX_WIDE
+                                                  : o->evm_max;
     if (o->fe) {
         c->lag_min = FE_LAG_MIN;
         c->lag_max = FE_LAG_MAX;

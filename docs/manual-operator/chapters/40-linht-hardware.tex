@@ -83,12 +83,16 @@ all the time, decimates and interpolates to the rate of the PHY profile, and rem
 the receiver with a tracker that follows the blocks without a signal (\key{radio.dc_corner_hz},
 10\,Hz).
 
-The rates in use follow from a limit of the image. With capture and playback running together at
-500\,kS/s the SAI or its DMA set-up cannot move both directions at the full rate and samples are
-lost, while 125 and 250\,kS/s work in full duplex. That is why the 25\,kHz profiles 1 to 6
-(62.5\,kS/s) run the SX1255 at 125\,kS/s and the 110\,kHz profiles 7 to 13 (250\,kS/s) at 250\,kS/s, so
-no profile can use 500\,kS/s. A change of the profile across the two rates reopens the streams at
-run time.
+The 25\,kHz profiles 1 to 6 (62.5\,kS/s) run the SX1255 at 125\,kS/s, the 110\,kHz profiles 7 to 13
+(250\,kS/s) at 250\,kS/s and the 350\,kHz profiles 14 and 15 at 500\,kS/s. A change of the profile
+across these rates reopens the streams at run time.
+
+At 500\,kS/s the image must set the clock of the DMA controller. The eDMA1, which moves the samples
+of the SAI, runs on the root clock of the Cortex-M33 (\val{m33_root}). It is 24\,MHz after a reset,
+and then the eDMA1 moves about 650\,kS/s for both directions together: enough for capture and
+playback at 250\,kS/s, but at 500\,kS/s samples are lost, and ALSA reports no error. Images of the
+LinHT from 16 December 2026 on set it to 66.7\,MHz in the device tree, which is enough for both
+directions at 500\,kS/s.
 
 The SX1255 needs the branch \val{fast-turnaround} of libsx1255 and of liblinht-ctrl, which the
 installer builds into the programs (\file{platform/linht/package/patches/}). With it one write of the
@@ -264,7 +268,9 @@ The template sets the MAC to the hardware with these values:
 \hd{Key} & \hd{Value} & \hd{Meaning}\\
 \midrule
 \key{radio.block_len} & 64 at the 62.5\,kS/s of profiles 1 to 6, 256 at the 250\,kS/s of profiles
-  7 to 13 & a block of 1.024\,ms at the profile rate\\
+  7 to 13 & a block of 1.024\,ms at the profile rate. For the profiles 14 and 15 set 256, 0.512\,ms:
+  a burst starts on a block, and with 512 the gaps between the bursts of an aggregate take about a
+  fifth of the time\\
 \key{mac.turnaround_us} & 3500\,µs & from the decision of the MAC to the burst in the samples of the
   other station\\
 \key{profile.phy_rx_latency_us}, profile 1 & 10000\,µs & the GMSK receiver decodes a burst after its

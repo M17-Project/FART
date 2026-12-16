@@ -17,10 +17,10 @@ int main(void)
           "profile 0 is not the default");
     CHECK(fart_phy_profile_get(np + 1) == NULL, "unknown profile");
 
-    /* 13 profiles ordered by bandwidth and bit rate: 1 to 6 in the class
-     * 25 kHz, 7 to 13 in 110 kHz; id 0 is the default in a
+    /* 15 profiles ordered by bandwidth and bit rate: 1 to 6 in the class
+     * 25 kHz, 7 to 13 in 110 kHz, 14 and 15 in 350 kHz; id 0 is the default in a
      * configuration, not a profile on air */
-    CHECK(np == 13, "%u profiles", np);
+    CHECK(np == 15, "%u profiles", np);
     CHECK(FART_PHY_DEFAULT_PROFILE == 1, "default profile");
     struct fart_phy_config bad = { .sample_rate = 12345, .profile = 1 };
     CHECK(fart_phy_create(&bad) == NULL, "rate mismatch accepted");

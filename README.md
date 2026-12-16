@@ -44,10 +44,10 @@ drawing shows the addresses of the example in [`configs/hotspot.ini`](configs/ho
 
 ## Profiles
 
-A profile is one combination of modulation, error-correcting code and symbol rate. FART has 13 of
-them in two bandwidth classes, named after the channel that they fit: the profiles 1 to 6 occupy
-about 22 kHz (99 % of the power) and fit a 25 kHz channel, and the profiles 7 to 13 occupy about
-110 kHz. Every profile uses the LDPC code of 5G NR, and profile 1 is the default. Two stations hear
+A profile is one combination of modulation, error-correcting code and symbol rate. FART has 15 of
+them in three bandwidth classes, named after the channel that they fit: the profiles 1 to 6 occupy
+about 22 kHz (99 % of the power) and fit a 25 kHz channel, the profiles 7 to 13 occupy about
+110 kHz, and the experimental profiles 14 and 15 about 330 kHz. Every profile uses the LDPC code of 5G NR, and profile 1 is the default. Two stations hear
 each other only on the same carrier and in the same group of profiles, which the getting started
 guide explains.
 
@@ -66,6 +66,8 @@ guide explains.
 | 11 | 110 kHz | 64-QAM, 3/4 | 314 | 17.0 | −96 |
 | 12 | 110 kHz | 64-QAM, 5/6 | 349 | 18.5 | −95 |
 | 13 | 110 kHz | 256-QAM, 3/4 | 400 | 22.5 | −91 |
+| 14 | 350 kHz | 64-QAM, 3/4 | 1010‡ | 17.0 | −91 |
+| 15 | 350 kHz | 64-QAM, 5/6 | 1080‡ | 18.5 | −89 |
 
 Goodput is the application payload that one saturated link delivers in one direction, after the
 headers, the acknowledgements and the waiting for the channel. It was measured in November 2026
@@ -73,7 +75,8 @@ over a coaxial cable with attenuators between two LinHT handhelds, except the va
 come from the real `fartd` on a simulated channel with the timing of the LinHT. The simulation gives
 154 kbit/s for profile 9 against 142 kbit/s measured, so these values are probably a little high.
 Profile 1 (†) was measured with the convolutional code that it used then, and its goodput with the
-LDPC code has not been measured yet.
+LDPC code has not been measured yet. The profiles 14 and 15 (‡) were measured in December 2026 on the
+air between a LinHT and a Raspberry Pi Zero 2 W with the SX1255 HAT (UDP, mean of both directions).
 
 Es/N0 is the energy of one symbol divided by the noise power density, which is the SNR that the
 stations report. The column gives the lowest Es/N0 at which no more than 1 % of the packets are lost

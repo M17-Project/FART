@@ -158,7 +158,8 @@ struct fart_phy {
  *   - FART_PHY_FRAMING_LINEAR (profiles 2 to 13): QPSK and QAM, see
  *     below (src/phy/lphy.c).
  * The profiles are numbered by bandwidth and then by bit rate: 1 to 6
- * in the class 25k, 7 to 13 in the class 110k (src/phy/fe/profiles.c).
+ * in the class 25k, 7 to 13 in the class 110k, 14 and 15 in the class 350k
+ * (src/phy/fe/profiles.c).
  * Id 0 is not a profile on air. The name of a class is the nominal
  * channel width that it fits into: 25k a 25 kHz channel (about 22 kHz
  * occupied), 110k about 110 kHz occupied.
