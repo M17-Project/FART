@@ -229,6 +229,8 @@ struct fd_config {
                                   of the transmitter in each burst        */
     bool     warm_start;       /* receiver: header training from the
                                   channel of the last burst               */
+    bool     rx_thread;        /* receiver: decoder of the linear profiles
+                                  in a thread of its own                  */
     double   capture_db;       /* receiver: capture of a burst this much
                                   stronger than the open one; 0 = off     */
     double   low_if_hz;        /* the PHY works this far from the LO;

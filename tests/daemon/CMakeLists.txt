@@ -153,3 +153,10 @@ add_executable(bench_phy_gap bench_phy_gap.c)
 target_link_libraries(bench_phy_gap PRIVATE fart_phy)
 add_test(NAME daemon_phy_gap_cost COMMAND bench_phy_gap)
 set_tests_properties(daemon_phy_gap_cost PROPERTIES LABELS "daemon;bench")
+
+# Decoder of the linear profiles in a thread of its own ([phy] rx_thread):
+# the same frames, order and estimates as without it.
+add_executable(test_rxthread test_rxthread.c)
+target_link_libraries(test_rxthread fart_daemon)
+add_test(NAME daemon_rxthread COMMAND test_rxthread)
+set_tests_properties(daemon_rxthread PROPERTIES LABELS daemon)

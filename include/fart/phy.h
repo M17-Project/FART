@@ -313,6 +313,42 @@ int fart_phy_linear_set_equaliser(fart_phy_t *p, unsigned ff, unsigned fb);
 int fart_phy_linear_set_warm_start(fart_phy_t *p, bool on);
 
 /*
+ * Receive worker of a linear PHY instance: the decoder of the bursts runs
+ * where the worker wants, for example in a thread on another core. The
+ * jobs have the numbers 0, 1, 2 and so on.
+ *
+ *   post(ctx, n)  the jobs below n are ready to run. The worker calls
+ *                 fart_phy_linear_rx_job() once for each, in order.
+ *   done(ctx, n)  wait until the jobs below n are finished, and return
+ *                 how many are (at least n). It does not wait for an n
+ *                 that is reached already.
+ *   destroy(ctx)  the PHY goes away, all jobs are finished.
+ *
+ * The PHY calls both from the thread that calls receive(). The worker
+ * gives the memory order: what is written before post() is seen by the
+ * job, and what the job writes is seen after done(). rx_cb still runs
+ * inside receive(), in burst order, but in a call after the one with the
+ * end of the burst, and rx_busy() is true until then. At most 4 bursts
+ * wait, then receive() waits. fart_phy_true_ber() has no meaning with a
+ * worker.
+ *
+ * Call fart_phy_linear_set_rx_worker() once, after the other settings and
+ * before the first samples. Returns 0, or -1 for another PHY, without
+ * memory or with a worker already set. fart_phy_linear_rx_flush() waits
+ * for the bursts that are still in the decoder and calls rx_cb for them.
+ */
+struct fart_phy_rx_worker {
+    void *ctx;
+    void (*post)(void *ctx, unsigned n);
+    unsigned (*done)(void *ctx, unsigned n);
+    void (*destroy)(void *ctx);
+};
+int fart_phy_linear_set_rx_worker(fart_phy_t *p,
+                                  const struct fart_phy_rx_worker *w);
+void fart_phy_linear_rx_job(fart_phy_t *p, unsigned n);
+void fart_phy_linear_rx_flush(fart_phy_t *p);
+
+/*
  * The MAC header of the frame of burst `burst` (fart_phy_rx_meta.burst)
  * names the station src (fart_fe_chan_source() in fart/fe.h), for the
  * stored channels of the warm start of a linear PHY instance with its own
