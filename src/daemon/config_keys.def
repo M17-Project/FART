@@ -421,6 +421,11 @@ KEY("phy", "carrier_cancel", K_BOOL, carrier_cancel, "no", "yes | no", "",
     "burst (LO leakage) and removes it. 'fartctl carrier' shows the "
     "estimate, and the TX DC calibration needs it on the receiving "
     "station.")
+KEY("phy", "rx_thread", K_BOOL, rx_thread, "no", "yes | no", "",
+    "The decoder of the linear profiles runs in a thread of its own, on "
+    "another core. It is for a host where one core cannot receive the "
+    "profile in real time. It has no effect with a front end elsewhere "
+    "and on the GMSK profiles.")
 KEY("phy", "warm_start", K_BOOL, warm_start, "yes", "yes | no", "",
     "The receiver of the 25 kHz linear profiles starts the training of the "
     "equaliser on each header from the channel of an earlier good header and "

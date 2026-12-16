@@ -39,6 +39,7 @@
 #include "fart/qos.h"
 #include "ipbind.h"
 #include "log.h"
+#include "rxthread.h"
 #include "station.h"
 #include "testmsdu.h"
 
@@ -3275,6 +3276,17 @@ static fart_phy_t *phy_make(struct fd_station *st,
         }
         fd_log(FD_LOG_INFO, "phy: capture of a burst %.1f dB stronger "
                "(capture_db, experimental)", cfg->capture_db);
+    }
+    /* After all settings of the decoder. A modulator of st->txphy
+     * receives nothing. */
+    if (cfg->rx_thread && !tx_only && !st->fe_remote &&
+        prof->framing == FART_PHY_FRAMING_LINEAR) {
+        if (fd_rxthread_start(phy) != 0) {
+            snprintf(err, errlen, "rx_thread: no thread for the decoder");
+            goto fail;
+        }
+        fd_log(FD_LOG_INFO, "phy: decoder in a thread of its own "
+               "(rx_thread)");
     }
     /* Front end (fart/frontend.h): carrier of the transmitter, low IF,
      * RX I/Q correction. */

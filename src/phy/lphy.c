@@ -66,6 +66,13 @@
  * events of the front end, keeps the equaliser output, the carrier phase
  * and the soft bits of the burst, and at END runs the decoder and the
  * estimates and calls rx_cb.
+ *
+ * With a worker (fart_phy_linear_set_rx_worker()) the decoder and the
+ * estimates run where the worker wants, for example in a thread of its
+ * own. END hands the buffers of the burst over to it, and a later
+ * receive() calls rx_cb, so all callbacks stay in the thread of the
+ * caller and keep their order. rx_busy() is true until the last burst is
+ * delivered. This file has no thread and no lock: the worker has them.
  */
 #include <complex.h>
 #include <math.h>
@@ -73,12 +80,15 @@
 #include <string.h>
 
 #include "fart/fe.h"
+#include "fart/frontend.h"
 #include "fart/phy.h"
 #include "phy_internal.h"
 #include "payload.h"
 #include "pfec.h"
 #include "fe/fe_mem.h"
 #include "fe/lburst.h"
+
+struct lp_ring;
 
 struct lphy {
     struct fart_phy base;
@@ -106,7 +116,11 @@ struct lphy {
      * station sends; decoder */
     int code;
     fart_pfec_t *pfec;
+    fart_pfec_t *pfec_tx;      /* encoder of the transmitter            */
+    uint8_t *enc_rx;           /* encoded payload of a received burst   */
     uint8_t *msg;
+    struct lp_ring *ring;      /* jobs of the worker, or NULL           */
+    const struct lphy *cb_l;   /* the burst in rx_cb                    */
 
     /* the burst of the events of the front end */
     uint32_t b_burst;          /* its number */
@@ -129,6 +143,25 @@ struct lphy {
     uint64_t crc_ok, crc_fail;
 };
 
+/*
+ * Jobs of the receive worker. A job is a copy of the burst state of
+ * struct lphy with buffers of its own, which END swaps with the filled
+ * ones. The jobs are a ring: the caller fills at put and delivers at get,
+ * and the worker decodes between them, in order.
+ */
+#define LP_JOBS 4u
+struct lp_job {
+    struct lphy l;
+    struct fart_fe_end end;
+    struct fart_phy_rx_meta meta;
+    void *mem;
+};
+struct lp_ring {
+    struct fart_phy_rx_worker w;
+    unsigned put, get;         /* count up, the slot is the rest by LP_JOBS */
+    struct lp_job job[LP_JOBS];
+};
+
 static struct lphy *to_lp(fart_phy_t *p)
 {
     return (struct lphy *)p;
@@ -148,19 +181,18 @@ static size_t burst_samples(const struct lphy *l, size_t S)
 /* ------------------------------------------------------------------ */
 /* Transmitter                                                         */
 
-/* Encode the payload of a burst with the header hdr to l->enc. Returns
+/* Encode the payload of a burst with the header hdr to enc. Returns
  * the number of coded bits. */
-static size_t encode(struct lphy *l, const struct fart_phy_profile *pr,
+static size_t encode(fart_pfec_t *pf, const struct fart_phy_profile *pr,
                      const uint8_t *hdr, const uint8_t *payload, size_t len,
-                     fart_payload_t *pl)
+                     fart_payload_t *pl, uint8_t *enc)
 {
     /* the code of this burst is in its header */
     int code = (hdr[1] & 0x80u) ? FART_PHY_CODE_LDPC : FART_PHY_CODE_CONV;
     if (fart_pfec_is_ldpc(code, pr)) {
-        fart_pfec_ldpc_encode(l->pfec, pr, payload, len,
-                              (hdr[1] >> 5) & 3u, l->enc);
+        fart_pfec_ldpc_encode(pf, pr, payload, len, (hdr[1] >> 5) & 3u, enc);
     } else {
-        fart_payload_encode(pl, pr->fec, payload, len, l->enc);
+        fart_payload_encode(pl, pr->fec, payload, len, enc);
     }
     return fart_coded_bits(code, pr, len);
 }
@@ -177,8 +209,8 @@ static size_t build_syms(struct lphy *l, const struct fart_phy_profile *pr,
     if (!payload)
         return lp_burst_symbols(l->sym, hdr, NULL, 0, 0, 0, 1);
     int code = (hdr[1] & 0x80u) ? FART_PHY_CODE_LDPC : FART_PHY_CODE_CONV;
-    size_t nbits = encode(l, pr, hdr, payload, len, pl);
-    return lp_burst_symbols(l->sym, hdr, l->enc, nbits,
+    size_t nbits = encode(l->pfec, pr, hdr, payload, len, pl, l->enc_rx);
+    return lp_burst_symbols(l->sym, hdr, l->enc_rx, nbits,
                             lp_data_syms(code, pr, lin, len),
                             lin->bits_per_symbol, lin->pilot_period);
 }
@@ -216,7 +248,7 @@ static long lp_modulate(fart_phy_t *p, const uint8_t *frame, size_t len,
         return -1;
     uint8_t hdr[LP_HDR_BYTES];
     lp_make_header(pr, len, l->code, fart_pfec_tx_rv(l->pfec), hdr);
-    size_t nbits = encode(l, pr, hdr, frame, len, l->pl_tx);
+    size_t nbits = encode(l->pfec_tx, pr, hdr, frame, len, l->pl_tx, l->enc);
     if (fart_fe_mod_begin(l->mod, hdr, l->enc, nbits) != (long)n)
         return -1;
     fart_fe_mod_pull(l->mod, out, n);
@@ -285,8 +317,9 @@ static void estimates(struct lphy *l, size_t n0, size_t n1,
 /* ------------------------------------------------------------------ */
 /* Back end: the events of the front end                               */
 
-/* END: decode the payload, make the estimates, call rx_cb. */
-static void burst_end(struct lphy *l, const struct fart_fe_end *e)
+/* Decode the payload of the burst in l and make the estimates. */
+static void burst_decode(struct lphy *l, const struct fart_fe_end *e,
+                         struct fart_phy_rx_meta *out)
 {
     const struct fart_phy_profile *pr = l->b_prof;
     const struct fart_phy_linear_profile *lin = l->b_lin;
@@ -316,17 +349,84 @@ static void burst_end(struct lphy *l, const struct fart_fe_end *e)
     if (meta.crc_ok) {
         build_syms(l, pr, lin, l->b_hdr, l->msg, l->b_len, l->pl_rx);
         estimates(l, LP_SYNC_SYMS, S, e, &meta);
-        l->crc_ok++;
     } else {
         build_syms(l, pr, lin, l->b_hdr, NULL, 0, NULL);
         estimates(l, LP_SYNC_SYMS, LP_TRAIN_SYMS, e, &meta);
-        l->crc_fail++;
     }
+    *out = meta;
+}
+
+/* Count the decoded burst in b and give it to rx_cb. */
+static void burst_deliver(struct lphy *l, const struct lphy *b,
+                          const struct fart_phy_rx_meta *meta)
+{
+    if (meta->crc_ok)
+        l->crc_ok++;
+    else
+        l->crc_fail++;
     if (l->rx_cb) {
-        l->cb_syms = meta.crc_ok ? S : 0;
-        l->rx_cb(l->rx_user, l->msg, l->b_len, &meta);
+        l->cb_l = b;
+        l->cb_syms = meta->crc_ok ? b->b_S : 0;
+        l->rx_cb(l->rx_user, b->msg, b->b_len, meta);
         l->cb_syms = 0;
     }
+}
+
+void fart_phy_linear_rx_job(fart_phy_t *p, unsigned n)
+{
+    p = fart_phy_frontend_inner(p);
+    struct lp_job *j = &to_lp(p)->ring->job[n % LP_JOBS];
+    burst_decode(&j->l, &j->end, &j->meta);
+}
+
+/* Deliver the decoded bursts in order. Waits until at most left bursts
+ * are in the ring (LP_JOBS: do not wait). */
+static void ring_deliver(struct lphy *l, unsigned left)
+{
+    struct lp_ring *t = l->ring;
+    if (t->get == t->put)
+        return;
+    unsigned need = t->put - t->get > left ? t->put - t->get - left : 0;
+    unsigned done = t->w.done(t->w.ctx, t->get + need);
+    while (t->get != done) {
+        struct lp_job *j = &t->job[t->get % LP_JOBS];
+        burst_deliver(l, &j->l, &j->meta);
+        t->get++;
+    }
+}
+
+#define LP_SWAP(T, a, b) do { T x_ = (a); (a) = (b); (b) = x_; } while (0)
+
+/* END: the burst goes to the decoder. */
+static void burst_end(struct lphy *l, const struct fart_fe_end *e)
+{
+    struct lp_ring *t = l->ring;
+    if (!t) {
+        struct fart_phy_rx_meta meta;
+        burst_decode(l, e, &meta);
+        burst_deliver(l, l, &meta);
+        return;
+    }
+    ring_deliver(l, LP_JOBS - 1u);   /* a free slot */
+    struct lp_job *j = &t->job[t->put % LP_JOBS];
+    struct lphy *b = &j->l;
+    b->b_burst = l->b_burst;
+    b->b_start = l->b_start;
+    b->b_sub = l->b_sub;
+    b->b_f = l->b_f;
+    memcpy(b->b_hdr, l->b_hdr, sizeof(b->b_hdr));
+    b->b_prof = l->b_prof;
+    b->b_lin = l->b_lin;
+    b->b_len = l->b_len;
+    b->b_code = l->b_code;
+    b->b_rv = l->b_rv;
+    b->b_S = l->b_S;
+    LP_SWAP(fart_cf32_t *, b->sy, l->sy);
+    LP_SWAP(float *, b->sphi, l->sphi);
+    LP_SWAP(uint8_t *, b->soft, l->soft);
+    j->end = *e;
+    t->put++;
+    t->w.post(t->w.ctx, t->put);
 }
 
 static void lp_event(void *user, const struct fart_fe_event *ev,
@@ -397,7 +497,10 @@ static void lp_event(void *user, const struct fart_fe_event *ev,
 static int lp_receive(fart_phy_t *p, const fart_cf32_t *iq, size_t n,
                       fart_sample_t first_sample)
 {
-    fart_fe_samples(to_lp(p)->fe, iq, n, first_sample);
+    struct lphy *l = to_lp(p);
+    fart_fe_samples(l->fe, iq, n, first_sample);
+    if (l->ring)
+        ring_deliver(l, LP_JOBS);
     return 0;
 }
 
@@ -408,7 +511,15 @@ static void lp_rx_gap(fart_phy_t *p)
 
 static bool lp_rx_busy(fart_phy_t *p)
 {
-    return fart_fe_busy(to_lp(p)->fe);
+    struct lphy *l = to_lp(p);
+    return fart_fe_busy(l->fe) || (l->ring && l->ring->get != l->ring->put);
+}
+
+static void ring_free(struct lp_ring *t)
+{
+    for (unsigned i = 0; i < LP_JOBS; i++)
+        free(t->job[i].mem);
+    free(t);
 }
 
 static void lp_destroy(fart_phy_t *p)
@@ -416,9 +527,17 @@ static void lp_destroy(fart_phy_t *p)
     struct lphy *l = to_lp(p);
     if (!l)
         return;
+    if (l->ring) {
+        /* the worker must not touch a job any more */
+        if (l->ring->put != l->ring->get)
+            (void)l->ring->w.done(l->ring->w.ctx, l->ring->put);
+        l->ring->w.destroy(l->ring->w.ctx);
+        ring_free(l->ring);
+    }
     fart_payload_destroy(l->pl_tx);
     fart_payload_destroy(l->pl_rx);
     fart_pfec_destroy(l->pfec);
+    fart_pfec_destroy(l->pfec_tx);
     /* the receiver is at the start of its block */
     free(l);
 }
@@ -492,8 +611,8 @@ size_t fart_phy_linear_rx_symbols(fart_phy_t *p, const fart_cf32_t **y,
     struct lphy *l = to_lp(p);
     if (l->cb_syms <= LP_TRAIN_SYMS)
         return 0;
-    *y = l->sy + LP_TRAIN_SYMS;
-    *sent = l->sym + LP_TRAIN_SYMS;
+    *y = l->cb_l->sy + LP_TRAIN_SYMS;
+    *sent = l->cb_l->sym + LP_TRAIN_SYMS;
     return l->cb_syms - LP_TRAIN_SYMS;
 }
 
@@ -538,6 +657,7 @@ static struct lphy *lp_layout(struct fe_mem *m, const struct lphy *p,
     LP_TAKE(pulse.tab, p->pulse.n);
     LP_TAKE(sym, p->max_syms + 16);
     LP_TAKE(enc, p->max_enc + 1);
+    LP_TAKE(enc_rx, p->max_enc + 1);
     LP_TAKE(soft, p->max_enc * 8 + 16);
     LP_TAKE(msg, p->prof->max_frame_len + 8);
     LP_TAKE(sy, p->max_syms + 1);
@@ -620,12 +740,67 @@ fart_phy_t *fart_phy_lphy_create(const struct fart_phy_config *cfg,
     /* the soft bits of a burst fill whole symbols: up to 5 bits more */
     l->pfec = fart_pfec_create(pr->sample_rate, pr->max_frame_len,
                                l->max_enc * 8u + 8u);
-    if (!l->pl_tx || !l->pl_rx || !l->pfec)
+    l->pfec_tx = fart_pfec_create(pr->sample_rate, pr->max_frame_len,
+                                  l->max_enc * 8u + 8u);
+    if (!l->pl_tx || !l->pl_rx || !l->pfec || !l->pfec_tx)
         goto fail;
     return &l->base;
 fail:
     lp_destroy(&l->base);
     return NULL;
+}
+
+/* The buffers of a job in one block, also for counting. */
+static void job_layout(struct fe_mem *m, const struct lphy *l, struct lphy *b)
+{
+    b->sym = fe_mem_take(m, (l->max_syms + 16) * sizeof(*b->sym));
+    b->enc_rx = fe_mem_take(m, l->max_enc + 1);
+    b->soft = fe_mem_take(m, l->max_enc * 8 + 16);
+    b->msg = fe_mem_take(m, l->prof->max_frame_len + 8);
+    b->sy = fe_mem_take(m, (l->max_syms + 1) * sizeof(*b->sy));
+    b->sphi = fe_mem_take(m, (l->max_syms + 1) * sizeof(*b->sphi));
+}
+
+int fart_phy_linear_set_rx_worker(fart_phy_t *p,
+                                  const struct fart_phy_rx_worker *w)
+{
+    if (!p || !w || !w->post || !w->done || !w->destroy)
+        return -1;
+    p = fart_phy_frontend_inner(p);
+    if (!fart_phy_is_lphy(p))
+        return -1;
+    struct lphy *l = to_lp(p);
+    if (l->ring)
+        return -1;
+    struct lp_ring *t = calloc(1, sizeof(*t));
+    if (!t)
+        return -1;
+    for (unsigned i = 0; i < LP_JOBS; i++) {
+        struct lp_job *j = &t->job[i];
+        struct fe_mem m;
+        j->l = *l;
+        fe_mem_start(&m, NULL, 0);
+        job_layout(&m, l, &j->l);
+        size_t size = fe_mem_size(&m);
+        j->mem = malloc(size);
+        if (!j->mem)
+            goto fail;
+        fe_mem_start(&m, j->mem, size);
+        job_layout(&m, l, &j->l);
+    }
+    t->w = *w;
+    l->ring = t;
+    return 0;
+fail:
+    ring_free(t);
+    return -1;
+}
+
+void fart_phy_linear_rx_flush(fart_phy_t *p)
+{
+    p = fart_phy_frontend_inner(p);
+    if (fart_phy_is_lphy(p) && to_lp(p)->ring)
+        ring_deliver(to_lp(p), 0);
 }
 
 void fart_phy_lphy_event(fart_phy_t *p, const struct fart_fe_event *ev,
