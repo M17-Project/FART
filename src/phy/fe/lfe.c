@@ -1197,10 +1197,48 @@ static inline fart_cf32_t slice(fart_cf32_t y, unsigned bps)
     return v[0] + I * v[1];
 }
 
+static inline float min2(float a, float b)
+{
+    return a < b ? a : b;
+}
+
+/* One soft bit from the nearest levels with a 0 and with a 1 in it. */
+static inline uint8_t soft_bit(float d0, float d1, float g, uint8_t white)
+{
+    /* also what a distance that is no number gives */
+    d0 = min2(d0, 1e30f);
+    d1 = min2(d1, 1e30f);
+    float v = 127.5f + g * (d0 - d1);
+    if (white)
+        v = 255.0f - v;
+    return v < 0 ? 0 : v > 255.0f ? 255 : (uint8_t)v;
+}
+
+/* soft_axis() for 8 levels (64-QAM). Level i has the bits i ^ (i >> 1):
+ * 000 001 011 010 110 111 101 100, so the minima are shared. */
+static inline uint8_t *soft_axis_8(float x, float sc, float g,
+                                   const uint8_t *white, uint8_t *out)
+{
+    float d[8];
+    for (int i = 0; i < 8; i++) {
+        float e = x - sc * (float)(2 * i - 7);
+        d[i] = e * e;
+    }
+    float m01 = min2(d[0], d[1]), m23 = min2(d[2], d[3]);
+    float m45 = min2(d[4], d[5]), m67 = min2(d[6], d[7]);
+    out[0] = soft_bit(min2(m01, m23), min2(m45, m67), g, white[0]);
+    out[1] = soft_bit(min2(m01, m67), min2(m23, m45), g, white[1]);
+    out[2] = soft_bit(min2(min2(d[0], d[7]), min2(d[3], d[4])),
+                      min2(min2(d[1], d[2]), min2(d[5], d[6])), g, white[2]);
+    return out + 3;
+}
+
 /* Max-log soft bits of one axis (nb bits) to out; returns out + nb. */
 static inline uint8_t *soft_axis(float x, unsigned nb, float sc, float g,
                                  const uint8_t *white, uint8_t *out)
 {
+    if (nb == 3u)
+        return soft_axis_8(x, sc, g, white, out);
     unsigned lv = 1u << nb;
     float d[16];
     for (unsigned i = 0; i < lv; i++) {
