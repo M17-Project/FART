@@ -992,6 +992,8 @@ void fart_mac_qos_get(const fart_mac_t *m, struct fart_mac_qos_info *out);
 
 /* MSDUs in the MAC: queued plus the one in service. */
 size_t fart_mac_queue_len(const fart_mac_t *m);
+/* Most MSDUs in the queues ([mac] queue_limit). */
+size_t fart_mac_queue_limit(const fart_mac_t *m);
 /* Largest MSDU for fart_mac_send() with the current PHY and thresholds. */
 size_t fart_mac_max_msdu(const fart_mac_t *m);
 /* Own address (it can change when the address is automatic). */

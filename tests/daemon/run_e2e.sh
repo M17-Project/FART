@@ -9,7 +9,7 @@
 # clock times: in free-run mode the medium runs many times faster than
 # real time with the burst receivers, and the checks race with it.
 #
-#   run_e2e.sh BUILD_DIR basic|collision|cut|keys|ipclaim|hotspotsrc|hotspot|silent|leave|roles|
+#   run_e2e.sh BUILD_DIR basic|saturated|collision|cut|keys|ipclaim|hotspotsrc|hotspot|silent|leave|roles|
 #              netsel|runtime|stream|cfo|profile|active|respprof|rate|rategrant|
 #              txbusy|busy|scan|rxsleep|burstlog|keychange|keysteal
 set -u
@@ -284,6 +284,17 @@ basic)
     later A 3
     check "A transmits again when cool" "$(val A status.tx_inhibit_reason)" = none
     check "A counted one temperature inhibit" "$(val A safety.temp_inhibits)" -eq 1
+    ;;
+saturated)
+    # Traffic without a rate and aggregates larger than the queue
+    # ([mac] queue_limit): the generator fills the queue and goes on.
+    medium
+    station A 1 -T 2,0,400 -o queue_limit=8 \
+        -o "profile $PROFILE.agg_max_frames=16"
+    station B 2
+    wait_time A 8
+    check "B got MSDUs" "$(val B test.rx)" -ge 50
+    check "the queue refused none" "$(val A test.tx_refused)" -eq 0
     ;;
 collision)
     # Hidden terminal: A and C do not hear each other and both send
