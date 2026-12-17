@@ -79,7 +79,7 @@ int main(void)
     }
     CHECK(c.phy_rx_latency_us == 0); /* only in the profile sections */
 
-    for (uint32_t id = 1; id <= 13; id++) {
+    for (uint32_t id = 1; id <= 15; id++) {
         const struct fart_phy_profile *pr = fart_phy_profile_get(id);
         struct fd_profile_params pp;
         struct fart_mac_config mc;
@@ -120,13 +120,14 @@ int main(void)
      * also gets the radio keys of that rate (fu_radio_rate_keys()). Load
      * fartd.ini and the file of the UI as fartd does, for a 110 kHz profile
      * and back: the keys of the rate win, and the decimation of the
-     * backend fits (1 or 2), with blocks of 1.024 ms.
+     * backend fits (1 or 2), with blocks of 1.024 ms (0.512 ms for the
+     * 350 kHz profiles).
      */
     {
         static char ini[32768];
         FILE *f = fopen(SOURCE_DIR "/platform/linht/configs/fartd.ini", "r");
         size_t n = f ? fread(ini, 1, sizeof(ini) - 1, f) : 0;
-        static const unsigned prof[] = { 8, 11, 1, 4 };
+        static const unsigned prof[] = { 8, 11, 14, 1, 4 };
 
         if (f)
             fclose(f);
@@ -169,10 +170,10 @@ int main(void)
             CHECK(d.pa_allow == (r.pa_allow == 1));
             CHECK(d.radio_rate % pr->sample_rate == 0 &&
                   d.radio_rate / pr->sample_rate <= 2);
-            CHECK(d.block_len == (uint32_t)fart_us_to_samples(1024,
-                                                              pr->sample_rate));
-            CHECK(strstr(d.ctl_cmd, d.radio_rate > 125000 ? "--rate 250 "
-                                                          : "--rate 125 "));
+            CHECK(d.block_len == (uint32_t)fart_us_to_samples(
+                      pr->sample_rate > 250000 ? 512 : 1024, pr->sample_rate));
+            CHECK(strstr(d.ctl_cmd, d.radio_rate > 250000 ? "--rate 500 " :
+                         d.radio_rate > 125000 ? "--rate 250 " : "--rate 125 "));
             /* the rest of the helper command is the one of fartd.ini */
             CHECK(strstr(d.ctl_cmd, "--tx-bw-hz %b") &&
                   strstr(d.ctl_cmd, "--charger-quiet"));
