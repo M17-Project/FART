@@ -279,29 +279,29 @@ check(cm.merge(out, ft_tmpl.splitlines(True), owned=["level_*"], tag="t")[1]
 # template value. radio.ini has no template.
 fartd_tmpl = open(os.path.join(LINHT, "configs/fartd.ini")).readlines()
 valid = cm.profile_numbers(fartd_tmpl)
-check(valid == set(range(1, 14)), "profiles of the template: %r" % sorted(valid))
-user = ("[phy]\nprofile = 14       # mine\n[mac]\nrate_max_profile = 10\n"
+check(valid == set(range(1, 16)), "profiles of the template: %r" % sorted(valid))
+user = ("[phy]\nprofile = 20       # mine\n[mac]\nrate_max_profile = 10\n"
         "[profile 13]\nphy_rx_latency_us = 5120\n"
-        "[profile 14]\nphy_rx_latency_us = 5120\n# a note\n\n[net]\ntun = yes\n")
+        "[profile 20]\nphy_rx_latency_us = 5120\n# a note\n\n[net]\ntun = yes\n")
 out, ch = cm.drop_profiles(user.splitlines(True), fartd_tmpl, valid | {0}, "fart-install-X")
 text = "".join(out)
-check("# profile 14 does not exist since fart-install-X: profile = 14       # mine\n"
+check("# profile 20 does not exist since fart-install-X: profile = 20       # mine\n"
       "profile = 1\n" in text, "[phy] profile falls back to the template: %r" % text)
 check("rate_max_profile = 10\n" in text, "a profile that exists stays")
 check("[profile 13]\nphy_rx_latency_us = 5120\n" in text, "[profile 13] stays")
-check("# profile 14 does not exist since fart-install-X, so its section is commented out:\n"
-      "# [profile 14]\n# phy_rx_latency_us = 5120\n# a note\n\n[net]\n" in text,
-      "[profile 14] commented out: %r" % text)
-check(ch == ["phy.profile: 14 -> 1, profile 14 does not exist",
-             "[profile 14]: commented out, profile 14 does not exist"], "changes: %r" % ch)
+check("# profile 20 does not exist since fart-install-X, so its section is commented out:\n"
+      "# [profile 20]\n# phy_rx_latency_us = 5120\n# a note\n\n[net]\n" in text,
+      "[profile 20] commented out: %r" % text)
+check(ch == ["phy.profile: 20 -> 1, profile 20 does not exist",
+             "[profile 20]: commented out, profile 20 does not exist"], "changes: %r" % ch)
 check(cm.drop_profiles(out, fartd_tmpl, valid | {0})[1] == [], "profile rule is idempotent")
 out, ch = cm.merge(out, fartd_tmpl)
-check("[profile 14]" not in "".join(l for l in out if not l.startswith("#")) and
-      not any("phy.profile" in c for c in ch), "the merge does not bring profile 14 back")
+check("[profile 20]" not in "".join(l for l in out if not l.startswith("#")) and
+      not any("phy.profile" in c for c in ch), "the merge does not bring profile 20 back")
 # A removed profile as the last section of fartd.ini, followed by the
 # include line of radio.ini: conf-merge --profiles-from comments out only
 # the keys of the section and keeps the include line.
-user = ("[phy]\nprofile = 8\n\n[profile 14]\nphy_rx_latency_us = 5120\n\n"
+user = ("[phy]\nprofile = 8\n\n[profile 20]\nphy_rx_latency_us = 5120\n\n"
         "# The settings of the radio menu of the field UI (missing file: none).\n"
         "include = -/etc/fart/radio.ini\n")
 d = tempfile.mkdtemp(prefix="fart-merge-test-")
@@ -314,23 +314,23 @@ p = subprocess.run([sys.executable, os.path.join(PKG, "conf-merge.py"), "--profi
                     "--tag", "t", ini], capture_output=True, text=True)
 with open(ini) as f:
     text = f.read()
-check(p.returncode == 0 and "[profile 14]: commented out" in p.stdout, "--profiles-from: %r" % p.stdout)
+check(p.returncode == 0 and "[profile 20]: commented out" in p.stdout, "--profiles-from: %r" % p.stdout)
 check(text == "[phy]\nprofile = 8\n\n"
-      "# profile 14 does not exist since t, so its section is commented out:\n"
-      "# [profile 14]\n# phy_rx_latency_us = 5120\n\n"
+      "# profile 20 does not exist since t, so its section is commented out:\n"
+      "# [profile 20]\n# phy_rx_latency_us = 5120\n\n"
       "# The settings of the radio menu of the field UI (missing file: none).\n"
       "include = -/etc/fart/radio.ini\n", "include after a removed profile stays: %r" % text)
 shutil.rmtree(d)
 # radio.ini: no template, the line is commented out (fartd.ini applies)
-out, ch = cm.drop_profiles(["[radio]\n", "center_hz = 435000000\n", "[phy]\n", "profile = 14\n"],
+out, ch = cm.drop_profiles(["[radio]\n", "center_hz = 435000000\n", "[phy]\n", "profile = 20\n"],
                            [], valid | {0}, "t")
 check("".join(out) == "[radio]\ncenter_hz = 435000000\n[phy]\n"
-      "# profile 14 does not exist since t: profile = 14\n", "radio.ini: %r" % out)
-check(ch == ["phy.profile = 14: commented out, profile 14 does not exist"], "radio.ini: %r" % ch)
+      "# profile 20 does not exist since t: profile = 20\n", "radio.ini: %r" % out)
+check(ch == ["phy.profile = 20: commented out, profile 20 does not exist"], "radio.ini: %r" % ch)
 # a schedule of the field test with two missing profiles: the template's
-out, ch = cm.drop_profiles(["full_profiles = 1, 14, 15\n"], ["full_profiles = 1, 2\n"],
+out, ch = cm.drop_profiles(["full_profiles = 1, 20, 21\n"], ["full_profiles = 1, 2\n"],
                            valid | {0}, "t")
-check(out == ["# profiles 14, 15 do not exist since t: full_profiles = 1, 14, 15\n",
+check(out == ["# profiles 20, 21 do not exist since t: full_profiles = 1, 20, 21\n",
               "full_profiles = 1, 2\n"], "schedule: %r" % out)
 
 # A key that the new fartd does not know is commented out, a key of a
@@ -758,17 +758,17 @@ check(os.stat(os.path.join(root, "var/backups/fart", backups[0])).st_mode & 0o77
 
 # The user changes settings: SET screen (radio.ini with the PA open), the
 # field test PA lock, a key removed from link.conf, a carrier.
-# The UI of an older version chose profile 14, which this version does not
+# The UI of an older version chose profile 20, which this version does not
 # have, and the configuration has its section and a schedule with it.
 write(os.path.join(root, "etc/fart/radio.ini"),
-      "[radio]\ncenter_hz = 435000000\n[phy]\nprofile = 14\n[txpower]\npa_allow = yes\nindex = 0\n")
+      "[radio]\ncenter_hz = 435000000\n[phy]\nprofile = 20\n[txpower]\npa_allow = yes\nindex = 0\n")
 ft = rd("etc/fart/field-test.conf").replace("pa_allow = no", "pa_allow = yes")
-ft = re.sub(r"(?m)^quick_profiles = .*$", "quick_profiles = 1, 14", ft)
+ft = re.sub(r"(?m)^quick_profiles = .*$", "quick_profiles = 1, 20", ft)
 write(os.path.join(root, "etc/fart/field-test.conf"), ft)
 # The fartd.ini of a version before signed links: no [auth] section.
 old_ini = ini[:ini.index("\n[auth]\n")] + ini[ini.index("\n[radio]\n"):]
 check("[auth]\n" not in old_ini and "callsign = N0TEST" in old_ini, "a fartd.ini without [auth]")
-old_ini = old_ini.replace("\n[profile 13]\n", "\n[profile 14]\nphy_rx_latency_us = 5120\n[profile 13]\n")
+old_ini = old_ini.replace("\n[profile 13]\n", "\n[profile 20]\nphy_rx_latency_us = 5120\n[profile 13]\n")
 write(os.path.join(root, "etc/fart/fartd.ini"),
       old_ini.replace("center_hz = 438100000", "center_hz = 432100000"))
 # fartd heard and the operator confirmed a key: the upgrade keeps the file
@@ -798,16 +798,16 @@ check(rc == 0, "upgrade: " + o)
 check("restart fart-web" in o and act("fart-web.service"), "the enabled web UI restarted: " + o)
 check("upgrade 20261120-aaaaaa1 -> 20261121-bbbbbb2" in o, "upgrade detected")
 check(rd("etc/fart/radio.ini") == radio_before.replace(
-    "profile = 14\n", "# profile 14 does not exist since fart-install-20261121-bbbbbb2: profile = 14\n"),
-    "radio.ini: only profile 14 commented out: %r" % rd("etc/fart/radio.ini"))
-check(re.search(r"(?m)^# profile 14 does not exist since fart-install-20261121-bbbbbb2: "
-                r"quick_profiles = 1, 14\nquick_profiles = 1, 2, 4, 8, 11$",
+    "profile = 20\n", "# profile 20 does not exist since fart-install-20261121-bbbbbb2: profile = 20\n"),
+    "radio.ini: only profile 20 commented out: %r" % rd("etc/fart/radio.ini"))
+check(re.search(r"(?m)^# profile 20 does not exist since fart-install-20261121-bbbbbb2: "
+                r"quick_profiles = 1, 20\nquick_profiles = 1, 2, 4, 8, 11$",
                 rd("etc/fart/field-test.conf")), "field-test.conf: the schedule of the template")
-check(re.search(r"(?m)^# \[profile 14\]\n# phy_rx_latency_us = 5120$", rd("etc/fart/fartd.ini")),
-      "fartd.ini: [profile 14] commented out")
-check("profiles:   commented out" in o and "radio.ini: phy.profile = 14: commented out" in o and
-      "fartd.ini: [profile 14]: commented out" in o and
-      "field-test.conf: quick_profiles: 1, 14 -> 1, 2, 4, 8, 11" in o,
+check(re.search(r"(?m)^# \[profile 20\]\n# phy_rx_latency_us = 5120$", rd("etc/fart/fartd.ini")),
+      "fartd.ini: [profile 20] commented out")
+check("profiles:   commented out" in o and "radio.ini: phy.profile = 20: commented out" in o and
+      "fartd.ini: [profile 20]: commented out" in o and
+      "field-test.conf: quick_profiles: 1, 20 -> 1, 2, 4, 8, 11" in o,
       "summary names the profile changes: " + o)
 check("pa_allow = yes" in rd("etc/fart/field-test.conf"), "field test PA lock kept open")
 check("fartd yes, field test yes" in o, "PA lock shown as it was: " + o)
