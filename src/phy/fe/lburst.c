@@ -36,8 +36,10 @@ void lp_pulse_build(struct lp_pulse *pu)
                          pu->a);
 }
 
-void lp_synth(const struct lp_pulse *pu, const fart_cf32_t *a, size_t S,
-              unsigned sub, float amp, size_t i0, size_t n, fart_cf32_t *out)
+/* Any samples of the burst, also those at its ends. */
+static void syn_any(const struct lp_pulse *pu, const fart_cf32_t *a, size_t S,
+                    unsigned sub, float amp, size_t i0, size_t n,
+                    fart_cf32_t *out)
 {
     long spsq = (long)pu->spsq, span = 2 * (long)pu->m * spsq;
     for (size_t i = i0; i < i0 + n; i++) {
@@ -55,6 +57,83 @@ void lp_synth(const struct lp_pulse *pu, const fart_cf32_t *a, size_t S,
         }
         out[i - i0] = amp * re + I * (amp * im);
     }
+}
+
+/* The samples where every symbol of the pulse is in the burst, 4 at a
+ * time. The time of a sample in its symbol repeats after SYN_PHASES
+ * samples at most, so the pulse is put in order once per phase: T points
+ * for the symbols from the oldest to the newest. Each sample adds the same
+ * products in the same order as syn_any(), so the result is the same. */
+#define SYN_PHASES 8
+#define SYN_TAPS 33
+typedef float v2f __attribute__((vector_size(8))); /* re, im */
+
+static inline v2f v2_load(const fart_cf32_t *a)
+{
+    v2f v;
+    memcpy(&v, a, sizeof(v));
+    return v;
+}
+
+static void syn_4(const float *const c[4], const fart_cf32_t *const a[4],
+                  unsigned T, float amp, fart_cf32_t *out)
+{
+    v2f x0 = { 0, 0 }, x1 = x0, x2 = x0, x3 = x0;
+    for (unsigned k = 0; k < T; k++) {
+        x0 += v2_load(a[0] + k) * c[0][k];
+        x1 += v2_load(a[1] + k) * c[1][k];
+        x2 += v2_load(a[2] + k) * c[2][k];
+        x3 += v2_load(a[3] + k) * c[3][k];
+    }
+    out[0] = amp * x0[0] + I * (amp * x0[1]);
+    out[1] = amp * x1[0] + I * (amp * x1[1]);
+    out[2] = amp * x2[0] + I * (amp * x2[1]);
+    out[3] = amp * x3[0] + I * (amp * x3[1]);
+}
+
+void lp_synth(const struct lp_pulse *pu, const fart_cf32_t *a, size_t S,
+              unsigned sub, float amp, size_t i0, size_t n, fart_cf32_t *out)
+{
+    unsigned g = pu->spsq, r = LP_Q, T = 2u * pu->m + 1u;
+    while (r) {
+        unsigned x = g % r;
+        g = r;
+        r = x;
+    }
+    unsigned P = pu->spsq / g; /* samples until the phase repeats */
+    if (P > SYN_PHASES || T > SYN_TAPS || n < 64u) {
+        syn_any(pu, a, S, sub, amp, i0, n, out);
+        return;
+    }
+    /* the first sample with T symbols behind it, the last with all of them */
+    size_t lo = ((size_t)T * pu->spsq + sub) / LP_Q + 1u;
+    size_t hi = (S * pu->spsq + sub) / LP_Q;
+    lo = lo < i0 ? i0 : lo;
+    hi = hi > i0 + n ? i0 + n : hi;
+    if (hi < lo + 4u) {
+        syn_any(pu, a, S, sub, amp, i0, n, out);
+        return;
+    }
+    float tab[SYN_PHASES][SYN_TAPS];
+    for (unsigned p = 0; p < P; p++) {
+        size_t ph = ((lo + p) * LP_Q - sub) % pu->spsq;
+        for (unsigned k = 0; k < T; k++)
+            tab[p][k] = lp_p_at(pu, (long)(ph + (size_t)(T - 1u - k) * pu->spsq));
+    }
+    syn_any(pu, a, S, sub, amp, i0, lo - i0, out);
+    size_t i = lo;
+    unsigned p = 0;
+    for (; i + 4u <= hi; i += 4u) {
+        const float *c[4];
+        const fart_cf32_t *as[4];
+        for (unsigned j = 0; j < 4u; j++) {
+            c[j] = tab[p];
+            as[j] = a + ((i + j) * LP_Q - sub) / pu->spsq - (T - 1u);
+            p = p + 1u == P ? 0 : p + 1u;
+        }
+        syn_4(c, as, T, amp, out + (i - i0));
+    }
+    syn_any(pu, a, S, sub, amp, i, i0 + n - i, out + (i - i0));
 }
 
 size_t lp_data_syms(int code, const struct fart_phy_profile *pr,
@@ -112,14 +191,26 @@ size_t lp_burst_symbols(fart_cf32_t *a, const uint8_t *hdr,
     unsigned pst = LP_PILOT_SEED;
     uint16_t pn = 0x1ff;
     size_t bit = 0;
+    fart_cf32_t map[64];
+    bool tab = bps <= 6u;
+    for (unsigned v = 0; tab && v < 1u << bps; v++)
+        map[v] = map_sym(v, bps);
     for (size_t d = 0; d < nd; d++) {
         unsigned v = 0;
-        for (unsigned j = 0; j < bps; j++, bit++) {
-            unsigned b = bit < nbits ? (coded[bit / 8] >> (7 - bit % 8)) & 1u
-                                     : 0u;
-            v = (v << 1) | (b ^ pn9(&pn));
+        if (bps % 2u == 0 && bit + bps <= nbits) {
+            /* two bits at a time: bit is even here */
+            for (unsigned j = 0; j < bps; j += 2u, bit += 2u)
+                v = (v << 2) | (((coded[bit / 8] >> (6 - bit % 8)) & 3u) ^
+                                pn9_2(&pn));
+        } else {
+            for (unsigned j = 0; j < bps; j++, bit++) {
+                unsigned b = bit < nbits
+                                 ? (coded[bit / 8] >> (7 - bit % 8)) & 1u
+                                 : 0u;
+                v = (v << 1) | (b ^ pn9(&pn));
+            }
         }
-        a[n++] = map_sym(v, bps);
+        a[n++] = tab ? map[v] : map_sym(v, bps);
         if ((d + 1) % pp == 0 || d + 1 == nd)
             a[n++] = pilot_sym(&pst);
     }

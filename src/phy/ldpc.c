@@ -139,6 +139,37 @@ static inline unsigned get_bit(const uint8_t *b, size_t i)
     return (b[i >> 3] >> (7u - (i & 7u))) & 1u;
 }
 
+/* n bits of b from bit i on, one per byte of x */
+static void unpack_bits(uint8_t *x, const uint8_t *b, size_t i, size_t n)
+{
+    size_t k = 0;
+    for (; k < n && ((i + k) & 7u); k++)
+        x[k] = (uint8_t)get_bit(b, i + k);
+    for (; k + 8u <= n; k += 8u) {
+        unsigned v = b[(i + k) >> 3];
+        for (unsigned j = 0; j < 8u; j++)
+            x[k + j] = (uint8_t)((v >> (7u - j)) & 1u);
+    }
+    for (; k < n; k++)
+        x[k] = (uint8_t)get_bit(b, i + k);
+}
+
+/* The n bits x, one per byte, into out from bit o on (out is zero there) */
+static void pack_bits(uint8_t *out, size_t o, const uint8_t *x, size_t n)
+{
+    size_t k = 0;
+    for (; k < n && ((o + k) & 7u); k++)
+        out[(o + k) >> 3] |= (uint8_t)(x[k] << (7u - ((o + k) & 7u)));
+    for (; k + 8u <= n; k += 8u) {
+        const uint8_t *y = x + k;
+        out[(o + k) >> 3] = (uint8_t)(y[0] << 7 | y[1] << 6 | y[2] << 5 |
+                                      y[3] << 4 | y[4] << 3 | y[5] << 2 |
+                                      y[6] << 1 | y[7]);
+    }
+    for (; k < n; k++)
+        out[(o + k) >> 3] |= (uint8_t)(x[k] << (7u - ((o + k) & 7u)));
+}
+
 /* x ^= rot(src, s): x[i] ^= src[(i + s) mod z] */
 static void xor_rot(uint8_t *x, const uint8_t *src, unsigned s, unsigned z)
 {
@@ -204,20 +235,19 @@ void fart_ldpc_encode(fart_ldpc_t *l, const struct fart_ldpc_plan *pl,
     memset(out, 0, (pl->tx_bits + 7u) / 8u);
     for (unsigned c = 0; c < pl->ncw; c++) {
         memset(l->cw, 0, SYS_COLS * z);
-        for (unsigned i = 0; i < k; i++) {
-            size_t b = (size_t)c * k + i;
-            l->cw[i] = b < pl->info_bits ? (uint8_t)get_bit(msg, b) : 0;
-        }
+        size_t b = (size_t)c * k;
+        if (b < pl->info_bits)
+            unpack_bits(l->cw, msg, b,
+                        pl->info_bits - b < k ? pl->info_bits - b : k);
         encode_cw(l, pl);
         /* bits on air: systematic from 2 Z, then parity */
-        for (unsigned j = 0; j < pl->e; j++) {
-            unsigned i = 2u * z + j;
-            if (i >= k)
-                i += SYS_COLS * z - k;
-            if (l->cw[i])
-                out[o >> 3] |= (uint8_t)(0x80u >> (o & 7u));
-            o++;
-        }
+        unsigned ns = k > 2u * z ? k - 2u * z : 0u;
+        if (ns > pl->e)
+            ns = pl->e;
+        pack_bits(out, o, l->cw + 2u * z, ns);
+        pack_bits(out, o + ns, l->cw + 2u * z + ns + SYS_COLS * z - k,
+                  pl->e - ns);
+        o += pl->e;
     }
 }
 
