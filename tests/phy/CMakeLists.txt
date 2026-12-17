@@ -101,6 +101,13 @@ add_test(NAME fe_golden COMMAND test_fe_golden
          ${CMAKE_CURRENT_SOURCE_DIR}/data/fe_golden.txt)
 set_tests_properties(fe_golden PROPERTIES SKIP_RETURN_CODE 77)
 
+# Symbols and waveform of the linear transmitter against the plain way to
+# make them, equal bit for bit.
+add_executable(test_fe_synth test_fe_synth.c)
+target_link_libraries(test_fe_synth fart_phy)
+target_include_directories(test_fe_synth PRIVATE ${PROJECT_SOURCE_DIR}/src/phy)
+add_test(NAME fe_synth COMMAND test_fe_synth)
+
 # Warm start of the header training of the linear front end: when it
 # trains from the stored channel, trains cold again or forgets it.
 add_executable(test_fe_warm test_fe_warm.c)
