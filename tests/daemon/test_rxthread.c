@@ -4,7 +4,7 @@
  * (src/daemon/rxthread.c): a stream of bursts with noise,
  * some of them too weak to decode, gives the same frames in the same
  * order with the same estimates as without the thread, while the same
- * instance also modulates. With the argument "bench" it prints how many
+ * instance also modulates and gives its HARQ statistics. With the argument "bench" it prints how many
  * times faster than real time both receivers take a busy channel.
  */
 #include <math.h>
@@ -13,6 +13,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "fart/mac.h"
 #include "fart/phy.h"
 #include "rxthread.h"
 
@@ -94,13 +95,23 @@ static int run(unsigned prof, int bench)
         fart_phy_t *p = fart_phy_create(&c);
         if (!p || (th && fd_rxthread_start(p) != 0))
             return 1;
+        uint8_t mask[40];
+        struct fart_phy_harq_stats hs;
+        struct fart_phy_harq_config hc = { .entries = 16, .min_len = 100,
+            .mask = mask, .mask_len = fart_mac_harq_mask(mask, sizeof(mask)) };
+        if (!bench && fart_phy_set_harq(p, &hc) != 0)
+            return 1;
         double t0 = now();
         for (size_t o = 0; o < n; o += BLK) {
             p->ops->receive(p, iq + o, n - o < BLK ? n - o : BLK, o);
+            if (!bench && fart_phy_get_harq_stats(p, &hs) != 0)
+                bad++;
             if (!bench && o % (BLK * 16) == 0)   /* share nothing with RX */
                 p->ops->modulate(p, frame, 200 + o % 900, t, cap);
         }
         fart_phy_linear_rx_flush(p);
+        if (!bench && fart_phy_get_harq_stats(p, &hs) != 0)
+            bad++;
         t0 = now() - t0;
         if (p->ops->rx_busy(p))
             bad++;

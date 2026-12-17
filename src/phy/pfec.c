@@ -319,7 +319,7 @@ int fart_pfec_decode(fart_pfec_t *pf, int code, unsigned rv,
         rv = 0;
     pf->last_rv = rv & 3u;
     if (ldpc)
-        pf->rx_rv[rv & 3u]++;
+        (void)__atomic_fetch_add(&pf->rx_rv[rv & 3u], 1, __ATOMIC_RELAXED);
 
     float scale = llr_scale > 0 ? llr_scale
                                 : fart_softber_scale_blind(soft, nbits);
@@ -444,7 +444,9 @@ int fart_phy_get_harq_stats(fart_phy_t *p, struct fart_phy_harq_stats *st)
     if (!pf || !pf->harq)
         return -1;
     fart_harq_get_stats(pf->harq, st);
-    memcpy(st->rx_rv, pf->rx_rv, sizeof(st->rx_rv));
+    /* the decoder may count in its thread ([phy] rx_thread) */
+    for (unsigned i = 0; i < 4; i++)
+        st->rx_rv[i] = __atomic_load_n(&pf->rx_rv[i], __ATOMIC_RELAXED);
     return 0;
 }
 
