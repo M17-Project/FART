@@ -281,8 +281,8 @@ bool fu_ini_get(const char *text, const char *section, const char *key,
 int fu_radio_rate_keys(struct fu_radio *r, double rate, const char *ini)
 {
     char backend[32] = "", base[16] = "", cmd[FU_CTL_CMD_MAX] = "";
-    bool is_110k = rate > 125000;
-    unsigned want = is_110k ? 250000 : 125000, have;
+    unsigned want = rate > 250000 ? 500000 : rate > 125000 ? 250000 : 125000;
+    unsigned have;
     char *p;
 
     r->rate_set = false;
@@ -299,7 +299,7 @@ int fu_radio_rate_keys(struct fu_radio *r, double rate, const char *ini)
         return 0;
     fu_ini_get(ini, "radio", "ctl_cmd", cmd, sizeof(cmd));
     r->radio_rate = want;
-    r->block_len = is_110k ? 256 : 64;
+    r->block_len = want > 125000 ? 256 : 64;
     p = strstr(cmd, "--rate ");
     if (!cmd[0]) {
         r->ctl_cmd[0] = '\0';     /* no helper: only the rate keys */
@@ -312,7 +312,7 @@ int fu_radio_rate_keys(struct fu_radio *r, double rate, const char *ini)
             q++;
         e = q + strspn(q, "0123456789");
         snprintf(r->ctl_cmd, sizeof(r->ctl_cmd), "%.*s%u%s",
-                 (int)(q - cmd), cmd, is_110k ? 250 : 125, e);
+                 (int)(q - cmd), cmd, want / 1000, e);
     }
     r->rate_set = true;
     return 0;

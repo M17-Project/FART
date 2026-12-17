@@ -1959,6 +1959,10 @@ static void test_radio(void)
                         "fart-linht-ctl --freq %f --rate 250 "));
         CHECK(!strstr(b, "period"));
         CHECK(strstr(b, "[phy]\nprofile = 8\n"));
+        /* the 350 kHz profiles */
+        CHECK(fu_radio_rate_keys(&r, 500000, ini) == 0 && r.rate_set &&
+              r.radio_rate == 500000 && r.block_len == 256 &&
+              strstr(r.ctl_cmd, "--rate 500 "));
         /* the rate of fartd.ini: no keys, fartd.ini stays the place */
         r.profile = 2;
         CHECK(fu_radio_rate_keys(&r, 62500, ini) == 0 && !r.rate_set);
