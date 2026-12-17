@@ -2273,10 +2273,40 @@ static bool qos_pushout(fart_mac_t *m, unsigned cls);
 static void qos_lower_lost(fart_mac_t *m, unsigned cls);
 static void qos_insert(fart_mac_t *m, struct txq *q, struct txmsdu *x);
 
+/* A waiting MSDU of `dst` that the new one makes useless gets the bytes
+ * of the new one and keeps its place and its age. */
+static bool queue_replace(fart_mac_t *m, fart_addr_t dst, uint8_t pt,
+                          const uint8_t *msdu, size_t len, unsigned cls)
+{
+    struct txq *q = m->cfg.replaces && len ? txq_get(m, dst, false) : NULL;
+    struct txmsdu *last = NULL;
+    bool ok = false;
+
+    for (struct txmsdu *x = q ? q->head : NULL; x; x = x->next) {
+        bool flow = false;
+        /* not one that was on air or that a job holds */
+        if (x->has_seq || x->sent || x->done || m->job.msdu == x ||
+            x->pt != pt)
+            continue;
+        bool r = m->cfg.replaces(pt, msdu, len, x->data, x->len, &flow);
+        if (flow) {
+            last = x;
+            ok = r && x->len == len && x->cls == cls;
+        }
+    }
+    if (!ok)
+        return false;
+    memcpy(last->data, msdu, len);
+    m->st.qos_replaced++;
+    return true;
+}
+
 /* Put an MSDU of the class `cls` in the queue of `dst`. */
 static int queue_msdu(fart_mac_t *m, fart_addr_t dst, uint8_t payload_type,
                       const uint8_t *msdu, size_t len, unsigned cls)
 {
+    if (queue_replace(m, dst, payload_type, msdu, len, cls))
+        return 0;
     /* A broadcast is not acknowledged, so it also is not fragmented into
      * more pieces than one burst can hold; the normal limit applies. */
     if (m->q_len >= m->q_cap && !qos_pushout(m, cls)) {

@@ -239,6 +239,80 @@ static void test_fragments(void)
     CHECK_EQ(raw_cls(buf, 44), BE);
 }
 
+/* A newer plain TCP acknowledgement makes a waiting one useless, anything
+ * that says more than that does not. */
+static void test_ack_replaces(void)
+{
+    enum { NEW, OLD };
+    static const struct {
+        const char *name;
+        uint32_t ack[2];
+        uint8_t flags[2];
+        size_t data[2];
+        int sack;              /* 1 + NEW or 1 + OLD */
+        uint8_t tos[2];
+        bool want;
+    } t[] = {
+        { "newer", { 2000, 1000 }, { 16, 16 }, { 0, 0 }, 0, { 0, 0 }, true },
+        { "wrap", { 100, 0xfffffff0u }, { 16, 16 }, { 0, 0 }, 0, { 0, 0 }, true },
+        { "PSH", { 2000, 1000 }, { 24, 16 }, { 0, 0 }, 0, { 0, 0 }, true },
+        { "repeated", { 1000, 1000 }, { 16, 16 }, { 0, 0 }, 0, { 0, 0 }, false },
+        { "older", { 1000, 2000 }, { 16, 16 }, { 0, 0 }, 0, { 0, 0 }, false },
+        { "new SACK", { 2000, 1000 }, { 16, 16 }, { 0, 0 }, 1 + NEW, { 0, 0 }, false },
+        { "old SACK", { 2000, 1000 }, { 16, 16 }, { 0, 0 }, 1 + OLD, { 0, 0 }, false },
+        { "new data", { 2000, 1000 }, { 16, 16 }, { 10, 0 }, 0, { 0, 0 }, false },
+        { "old data", { 2000, 1000 }, { 16, 16 }, { 0, 10 }, 0, { 0, 0 }, false },
+        { "FIN", { 2000, 1000 }, { 17, 16 }, { 0, 0 }, 0, { 0, 0 }, false },
+        { "SYN", { 2000, 1000 }, { 16, 18 }, { 0, 0 }, 0, { 0, 0 }, false },
+        { "ECE", { 2000, 1000 }, { 16, 80 }, { 0, 0 }, 0, { 0, 0 }, false },
+        { "ECN", { 2000, 1000 }, { 16, 16 }, { 0, 0 }, 0, { 0, 3 }, false },
+    };
+    uint8_t b[2][200];
+    size_t n[2];
+    bool flow;
+
+    for (int v6 = 0; v6 < 2; v6++) {
+        size_t ih = v6 ? 40 : 20;
+        for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+            for (int k = 0; k < 2; k++) {
+                struct pk p = base(v6, 6, 40000, 80, t[i].data[k]);
+                p.tos = t[i].tos[k];
+                n[k] = pk_build(&p, b[k]);
+                uint8_t *l4 = b[k] + ih;
+                for (int j = 0; j < 4; j++)
+                    l4[8 + j] = (uint8_t)(t[i].ack[k] >> (24 - 8 * j));
+                l4[13] = t[i].flags[k];
+                if (t[i].sack == 1 + k) {  /* in place of the timestamps */
+                    l4[22] = 5;
+                    l4[23] = 10;
+                }
+            }
+            bool r = fart_qos_ack_replaces(b[NEW], n[NEW], b[OLD], n[OLD],
+                                           &flow);
+            if (r != t[i].want || !flow)
+                printf("case %s, IPv%d\n", t[i].name, v6 ? 6 : 4);
+            CHECK_EQ(r, t[i].want);
+            CHECK(flow);
+        }
+        /* another connection */
+        struct pk p = base(v6, 6, 40000, 80, 0);
+        n[OLD] = pk_build(&p, b[OLD]);
+        p.sport++;
+        n[NEW] = pk_build(&p, b[NEW]);
+        b[NEW][ih + 8]++;
+        CHECK(!fart_qos_ack_replaces(b[NEW], n[NEW], b[OLD], n[OLD], &flow));
+        CHECK(!flow);
+        /* cut off */
+        for (size_t l = 0; l < n[OLD]; l++)
+            CHECK(!fart_qos_ack_replaces(b[OLD], l, b[OLD], l, &flow));
+    }
+    /* UDP */
+    struct pk p = base(0, 17, 40000, 80, 32);
+    n[OLD] = pk_build(&p, b[OLD]);
+    CHECK(!fart_qos_ack_replaces(b[OLD], n[OLD], b[OLD], n[OLD], &flow));
+    CHECK(!flow);
+}
+
 static void test_junk(void)
 {
     uint8_t junk[3] = { 0x45, 0, 0 };
@@ -460,6 +534,7 @@ int main(void)
     RUN(test_flow_mixed_sizes);
     RUN(test_flow_label);
     RUN(test_fragments);
+    RUN(test_ack_replaces);
     RUN(test_junk);
     RUN(test_demotion);
     RUN(test_no_contention);

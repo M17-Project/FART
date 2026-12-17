@@ -504,6 +504,13 @@ KEY("mac", "qos", K_BOOL, qos, "yes", "yes | no", "",
     "small datagram are interactive, for example, and DSCP LE and DTN are "
     "bulk. The MAC serves the classes in order with CoDel, and with no it "
     "uses one FIFO queue per destination.")
+KEY("mac", "ack_filter", K_BOOL, ack_filter, "no", "yes | no", "",
+    "A plain TCP acknowledgement takes the place of an older one of the "
+    "same connection that still waits in the queue. The newer one says "
+    "all that the older one said, so a download needs less airtime in the "
+    "other direction. Repeated acknowledgements and those with SACK, data "
+    "or other flags stay as they are, and so do datagrams with a compressed "
+    "header ([net] hc, by default on for the profiles 1 to 6).")
 KEY("mac", "rdg", K_BOOL, rdg, "yes", "yes | no", "",
     "Reverse direction grant: the station sends its own aggregate right "
     "after the BLOCK_ACK to the aggregate of a neighbour, without a new "

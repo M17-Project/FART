@@ -3539,6 +3539,16 @@ uint64_t fd_mac_seed(uint64_t seed, const char *name, const char *callsign,
     return fnv1a(h, b, 2);
 }
 
+/* [mac] ack_filter: plain IP only. A datagram with FART-HC has no IP header
+ * to read. */
+static bool ack_replaces(uint8_t pt, const uint8_t *msdu, size_t len,
+                         const uint8_t *old, size_t old_len, bool *flow)
+{
+    *flow = false;
+    return (pt == FART_PT_IPV4 || pt == FART_PT_IPV6) &&
+           fart_qos_ack_replaces(msdu, len, old, old_len, flow);
+}
+
 struct fd_station *fd_station_open(const struct fd_config *cfg)
 {
     struct fd_station *st = calloc(1, sizeof(*st));
@@ -3719,6 +3729,8 @@ struct fd_station *fd_station_open(const struct fd_config *cfg)
     mc.qos_agg_cap_ms = cfg->qos_agg_cap_ms;
     mc.qos_target_ms = cfg->qos_target_ms;
     mc.qos_interval_ms = cfg->qos_interval_ms;
+    if (cfg->ack_filter)
+        mc.replaces = ack_replaces;
     if (fart_mac_rate_mode_parse(cfg->rate) < 0) {
         fd_log(FD_LOG_ERROR, "rate = %s: fixed, arf, snr-v or softrate-v",
                cfg->rate);
