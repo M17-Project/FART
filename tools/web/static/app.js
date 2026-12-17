@@ -1030,7 +1030,7 @@ function fillForm() {
   $("s-freq").value = (cfg.center_hz / 1e6).toFixed(6).replace(/0{1,2}$/, "");
   $("s-corr").value = cfg.freq_corr_hz;
   const profs = info.profiles && info.profiles.length ? info.profiles.map((p) => [p.id, "P" + p.id + "  " + p.name + "  " + (p.occupied_bw_hz / 1000).toFixed(1) + " kHz"])
-    : range(1, 13, 1).map((p) => [p, "P" + p + (p <= 6 ? "  25 kHz" : "  110 kHz")]);
+    : range(1, 15, 1).map((p) => [p, "P" + p + (p <= 6 ? "  25 kHz" : p <= 13 ? "  110 kHz" : "  350 kHz")]);
   options($("s-prof"), profs, cfg.profile);
   $("s-pmode").value = cfg.profile_mode || "fixed";
   options($("s-lna"), range(0, 48, 6).map((v) => [v, v]), cfg.lna);
