@@ -360,8 +360,9 @@ def rate_group_of(profile):
 
 def rate_of_profile(p):
     """SX1255 stream rate and block length for a profile: 125 kS/s for
-    the 25 kHz profiles 1 to 6 and 250 kS/s for the 110 kHz profiles 7 to 13."""
-    return (125000, 64) if p <= 6 else (250000, 256)
+    the 25 kHz profiles 1 to 6, 250 kS/s for the 110 kHz profiles 7 to 13
+    and 500 kS/s for the 350 kHz profiles 14 and 15."""
+    return (125000, 64) if p <= 6 else (250000, 256) if p <= 13 else (500000, 256)
 
 
 def ctl_cmd_with(base, rate=None, lna=None, pga=None):
@@ -677,8 +678,8 @@ class Station:
             err.append("center_hz: 400 to 510 MHz")
         if abs(n["freq_corr_hz"]) > 100000:
             err.append("freq_corr_hz: -100000 to 100000")
-        if not 1 <= n["profile"] <= 13:
-            err.append("profile: 1 to 13")
+        if not 1 <= n["profile"] <= 15:
+            err.append("profile: 1 to 15")
         if not 0 <= n["lna"] <= 48 or not 0 <= n["pga"] <= 30:
             err.append("gains: LNA 0 to 48 dB, PGA 0 to 30 dB")
         if n["role"] not in ROLES:
