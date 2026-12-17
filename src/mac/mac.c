@@ -2047,6 +2047,11 @@ size_t fart_mac_queue_len(const fart_mac_t *m)
            (m->job.active && m->job.coded ? 1 : 0);
 }
 
+size_t fart_mac_queue_limit(const fart_mac_t *m)
+{
+    return m->q_cap;
+}
+
 size_t fart_mac_max_msdu(const fart_mac_t *m)
 {
     return m->max_msdu;

@@ -2330,11 +2330,19 @@ static void traffic_step(struct fd_station *st)
         return;
     if (t->rate_pps <= 0) {
         /* Saturated: one MSDU in service and one waiting, or a whole
-         * aggregate. */
-        while (fart_mac_queue_len(st->mac) <
-                   (st->pp.agg_max_frames > 2 ? st->pp.agg_max_frames : 2u) &&
-               (!t->count || st->traffic_sent < t->count))
+         * aggregate, as far as the queue takes it. */
+        size_t want = st->pp.agg_max_frames > 2 ? st->pp.agg_max_frames : 2u;
+        size_t q = fart_mac_queue_len(st->mac), old;
+
+        if (want > fart_mac_queue_limit(st->mac))
+            want = fart_mac_queue_limit(st->mac);
+        while (q < want && (!t->count || st->traffic_sent < t->count)) {
+            old = q;
             traffic_send(st);
+            q = fart_mac_queue_len(st->mac);
+            if (q <= old) /* refused: again at the next block */
+                break;
+        }
     } else {
         double step = (double)st->clk_rate / t->rate_pps;
         while ((double)st->now >= st->traffic_next && burst++ < 16 &&

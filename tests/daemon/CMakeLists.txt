@@ -78,7 +78,7 @@ add_executable(test_daemon_dpd test_dpd.c)
 target_link_libraries(test_daemon_dpd PRIVATE fart_daemon)
 add_test(NAME daemon_dpd COMMAND test_daemon_dpd)
 
-foreach(s basic collision cut keys ipclaim hotspotsrc hotspot silent leave roles netsel runtime stream cfo
+foreach(s basic saturated collision cut keys ipclaim hotspotsrc hotspot silent leave roles netsel runtime stream cfo
           profile active respprof rate rategrant txbusy busy scan rxsleep burstlog)
   add_test(NAME daemon_e2e_${s}
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/run_e2e.sh ${CMAKE_BINARY_DIR} ${s})
