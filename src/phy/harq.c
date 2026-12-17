@@ -48,6 +48,11 @@ struct fart_harq {
     struct fart_phy_harq_stats st;
 };
 
+/* With [phy] rx_thread the decoder counts in its thread while the station
+ * loop reads the statistics. */
+#define COUNT(c)   ((void)__atomic_fetch_add(&(c), 1, __ATOMIC_RELAXED))
+#define COUNTED(c) __atomic_load_n(&(c), __ATOMIC_RELAXED)
+
 fart_harq_t *fart_harq_create(const struct fart_phy_harq_config *cfg,
                               uint32_t sample_rate, size_t max_frame,
                               size_t max_bits)
@@ -114,7 +119,15 @@ void fart_harq_destroy(fart_harq_t *h)
 
 void fart_harq_get_stats(const fart_harq_t *h, struct fart_phy_harq_stats *st)
 {
-    *st = h->st;
+    *st = (struct fart_phy_harq_stats){
+        .stored = COUNTED(h->st.stored),
+        .combined = COUNTED(h->st.combined),
+        .recovered = COUNTED(h->st.recovered),
+        .not_kept = COUNTED(h->st.not_kept),
+        .freed = COUNTED(h->st.freed),
+        .mismatch = COUNTED(h->st.mismatch),
+        .mem_bytes = h->st.mem_bytes,
+    };
 }
 
 /* label[i]: bit j is set if the coded bit i depends on the changing bit j */
@@ -184,7 +197,7 @@ static void keep(fart_harq_t *h, const struct fart_harq_burst *b,
      * losses in their order), the newest one gives its place. */
     if (!free_one && (now <= e->t || now - e->t < h->protect)) {
         e = newest;
-        h->st.not_kept++;
+        COUNT(h->st.not_kept);
     }
     e->used = true;
     e->key = b->key;
@@ -200,7 +213,7 @@ static void keep(fart_harq_t *h, const struct fart_harq_burst *b,
         for (size_t i = 0; i < b->nbits; i++)
             e->sum[i] = b->v[i];
     }
-    h->st.stored++;
+    COUNT(h->st.stored);
 }
 
 static inline int8_t level(const struct harq_entry *e, size_t i)
@@ -269,7 +282,7 @@ static int find_match(fart_harq_t *h, const struct fart_harq_burst *b,
             even = r >= 0.5f * rho - 3.0f / sqrtf((float)cc[c]);
         }
         if (!even) {
-            h->st.mismatch++;
+            COUNT(h->st.mismatch);
             continue;
         }
         best = (int)k;
@@ -377,7 +390,7 @@ bool fart_harq_failed(fart_harq_t *h, const struct fart_harq_burst *b,
             out[p] = e->sum[p] > 0 ? 1 : -1;
     h->cur = best;
     h->cur_t = now;
-    h->st.combined++;
+    COUNT(h->st.combined);
     return true;
 }
 
@@ -387,7 +400,7 @@ void fart_harq_result(fart_harq_t *h, bool ok)
         return;
     if (ok) {
         h->e[h->cur].used = false;
-        h->st.recovered++;
+        COUNT(h->st.recovered);
     } else {
         h->e[h->cur].t = h->cur_t;
     }
@@ -412,6 +425,6 @@ void fart_harq_decoded(fart_harq_t *h, const struct fart_harq_burst *b,
         if (k < 0)
             break;
         h->e[k].used = false;
-        h->st.freed++;
+        COUNT(h->st.freed);
     }
 }
