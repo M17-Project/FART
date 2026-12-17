@@ -78,6 +78,14 @@ static unsigned done(void *ctx, unsigned n)
     return run;
 }
 
+static void release(struct fd_rxthread *t)
+{
+    pthread_mutex_destroy(&t->lock);
+    pthread_cond_destroy(&t->work);
+    pthread_cond_destroy(&t->idle);
+    free(t);
+}
+
 static void stop(void *ctx)
 {
     struct fd_rxthread *t = ctx;
@@ -87,10 +95,7 @@ static void stop(void *ctx)
     pthread_cond_signal(&t->work);
     pthread_mutex_unlock(&t->lock);
     pthread_join(t->id, NULL);
-    pthread_mutex_destroy(&t->lock);
-    pthread_cond_destroy(&t->work);
-    pthread_cond_destroy(&t->idle);
-    free(t);
+    release(t);
 }
 
 int fd_rxthread_start(fart_phy_t *phy)
@@ -106,7 +111,7 @@ int fd_rxthread_start(fart_phy_t *phy)
     pthread_cond_init(&t->work, NULL);
     pthread_cond_init(&t->idle, NULL);
     if (pthread_create(&t->id, NULL, thread_main, t) != 0) {
-        free(t);
+        release(t);
         return -1;
     }
     if (fart_phy_linear_set_rx_worker(phy, &w) != 0) {
