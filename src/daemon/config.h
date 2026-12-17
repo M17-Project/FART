@@ -296,6 +296,7 @@ struct fd_config {
     uint32_t qos_agg_cap_ms;   /* 0 = defaults of the MAC (fart/mac.h)    */
     uint32_t qos_target_ms;
     uint32_t qos_interval_ms;
+    bool     ack_filter;       /* a newer TCP ACK replaces a waiting one  */
     uint8_t  eq_ff, eq_fb;     /* [phy] eq_taps; eq_ff 0 = the value of
                                   the profile                             */
 

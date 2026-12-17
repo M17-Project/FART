@@ -688,7 +688,7 @@ static void show_mac(struct fd_station *st, struct obuf *b)
     S(tx_agg); S(tx_agg_mpdu); S(tx_bar); S(tx_ba); S(rx_agg_mpdu);
     S(rx_bar); S(rx_ba); S(rx_ba_unexpected); S(ba_timeout); S(agg_resync);
     S(rx_reorder_held); S(rx_reorder_timeout); S(rx_reorder_skip);
-    S(qos_aqm_drop); S(qos_pushout); S(qos_preempt);
+    S(qos_aqm_drop); S(qos_replaced); S(qos_pushout); S(qos_preempt);
     S(rdg_tx); S(rdg_rx);
     for (unsigned k = 0; k < FART_MAC_CLASSES; k++)
         FK(mac, qos_queued_CLASS, "qos_queued_%s", "%llu",

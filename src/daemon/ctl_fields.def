@@ -447,6 +447,8 @@ CTL_F(mac, rx_reorder_skip, "count", "MSDUs that the receiver gave up because th
       "window or the reorder timer ran out.")
 CTL_F(mac, qos_aqm_drop, "count", "MSDUs dropped by CoDel, the queue management that drops packets "
       "which waited too long, so that the queue delay stays short under load.")
+CTL_F(mac, qos_replaced, "count", "Waiting TCP acknowledgements replaced by a newer one of the same "
+      "connection ([mac] ack_filter).")
 CTL_F(mac, qos_pushout, "count", "MSDUs of a lower traffic class dropped from a full queue to make "
       "room for one of a higher class.")
 CTL_F(mac, qos_preempt, "count", "Frames waiting for the channel that were put back into their queue "

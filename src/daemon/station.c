@@ -1221,6 +1221,17 @@ static void cb_random(void *user, uint8_t *buf, size_t len)
     }
 }
 
+/* [mac] ack_filter: plain IP only. A datagram with FART-HC or in a relay
+ * frame does not start with an IP header. */
+static bool cb_replaces(void *user, uint8_t pt, const uint8_t *msdu, size_t len,
+                        const uint8_t *old, size_t old_len, bool *flow)
+{
+    (void)user;
+    *flow = false;
+    return (pt == FART_PT_IPV4 || pt == FART_PT_IPV6) &&
+           fart_qos_ack_replaces(msdu, len, old, old_len, flow);
+}
+
 static const struct fart_mac_ops mac_ops = {
     .airtime = cb_airtime,
     .airtime_profile = cb_airtime_profile,
@@ -1235,6 +1246,7 @@ static const struct fart_mac_ops mac_ops = {
     .heard_key = cb_heard_key,
     .callsign_has_key = cb_callsign_has_key,
     .random = cb_random,
+    .replaces = cb_replaces,
 };
 
 /* ------------------------------------------------ hotspot and client */
@@ -3543,6 +3555,7 @@ struct fd_station *fd_station_open(const struct fd_config *cfg)
 {
     struct fd_station *st = calloc(1, sizeof(*st));
     struct fart_mac_config mc;
+    struct fart_mac_ops ops = mac_ops;
     const struct fart_phy_profile *prof;
     const char *why = NULL;
     uint64_t burst_us;
@@ -3747,7 +3760,9 @@ struct fd_station *fd_station_open(const struct fd_config *cfg)
         fd_log(FD_LOG_ERROR, "MAC configuration: %s", why ? why : "invalid");
         goto fail;
     }
-    st->mac = fart_mac_create(&mc, &mac_ops, st);
+    if (!cfg->ack_filter)
+        ops.replaces = NULL;
+    st->mac = fart_mac_create(&mc, &ops, st);
     if (!st->mac) {
         fd_log(FD_LOG_ERROR, "cannot create the MAC");
         goto fail;

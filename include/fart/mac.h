@@ -237,6 +237,14 @@ struct fart_mac_ops {
      * challenge, client nonce). Without this hook the MAC uses its
      * seeded generator: good for tests, not for a real network. */
     void   (*random)(void *user, uint8_t *buf, size_t len);
+    /* Optional: true if the new MSDU makes the waiting MSDU `old` useless
+     * (fartd: a newer TCP acknowledgement). Both have the payload type
+     * `pt` and the same destination. *flow tells if both belong to one
+     * flow. The new one takes the place of `old` in the queue if `old` is
+     * the last waiting MSDU of the flow and has the same length and class,
+     * so the MSDUs of a flow stay in order. */
+    bool   (*replaces)(void *user, uint8_t pt, const uint8_t *msdu, size_t len,
+                       const uint8_t *old, size_t old_len, bool *flow);
 };
 
 /* Defaults for the fields of fart_mac_config that are 0. */
@@ -1345,6 +1353,7 @@ struct fart_mac_stats {
     /* --- traffic classes and reverse direction grant --- */
     uint64_t qos_queued[FART_MAC_CLASSES]; /* MSDUs accepted per class   */
     uint64_t qos_aqm_drop;      /* MSDUs dropped by CoDel                */
+    uint64_t qos_replaced;      /* waiting MSDUs replaced by a newer one */
     uint64_t qos_pushout;       /* MSDUs of a lower class dropped for a
                                    higher one on a full queue            */
     uint64_t qos_preempt;       /* jobs given back for a higher class    */
