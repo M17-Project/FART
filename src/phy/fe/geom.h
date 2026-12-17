@@ -87,6 +87,13 @@ static inline unsigned pn9(uint16_t *s)
     *s = (uint16_t)((*s >> 1) | (fb << 8));
     return b;
 }
+/* Two steps of pn9() at once, the first bit is the higher one. */
+static inline unsigned pn9_2(uint16_t *s)
+{
+    unsigned v = *s;
+    *s = (uint16_t)((v >> 2) | (((v ^ (v >> 5)) & 3u) << 7));
+    return (v & 1u) << 1 | ((v >> 1) & 1u);
+}
 
 /* Coded bits of the payload of a burst: LDPC or convolutional. */
 size_t fart_coded_bits(int code, const struct fart_phy_profile *pr,
