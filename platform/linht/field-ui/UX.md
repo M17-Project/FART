@@ -267,7 +267,7 @@ Each key has one rule:
 | P1, P2 (LEFT, RIGHT) | tabs, on every main screen, the PEER view and the run screen; in the waterfall they tune by half of the span |
 | UP, DOWN | select a row; in an editor change the value by a step; in the waterfall tune by 25 kHz |
 | ENTER | open, do, save |
-| ESC | back, cancel; never changes a setting |
+| ESC | back, cancel; never changes a setting. On a tab it leaves the UI after a question when a menu started it (`--exit-cmd`), otherwise it does nothing there |
 | digits | numbers in an editor (P1 deletes one), `#` the sign; in the text entry multi-tap like a phone keypad (2 = A B C 2, 1 = 1 -), the same key within 1 s steps on, UP/DOWN pick the last character, P2 starts the next one |
 | `*`, `#`, `0`, digits outside an entry | nothing: no hidden shortcuts. Every action has its place in a menu (SET, HEAR and PEER, TEST, the side menu) or on the PTT and the side button |
 | digits 1 to 9 with the side button held | the action of the cell of the side menu (see below) |
