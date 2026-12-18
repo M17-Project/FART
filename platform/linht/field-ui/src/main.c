@@ -44,6 +44,9 @@
 #define KEY_O_CODE 24
 #define KEY_P_CODE 25
 
+/* fartd.ini with its comments: 21 KB on the LinHT (2026-12) */
+#define FARTD_INI_MAX 65536
+
 struct opts {
     const char *socket;
     const char *status;
@@ -136,7 +139,7 @@ struct ctx {
                                 * the old fartd answers for a while */
         bool had_old;          /* the file existed before */
         char path[200];        /* the file that the change wrote */
-        char old[16384];       /* its text before */
+        char old[FARTD_INI_MAX]; /* its text before */
         char want_call[20];    /* callsign that fartd must report, "" */
         char want_auth[20];    /* auth.mode that fartd must report, "" */
         char want_role[8];     /* status.role that fartd must report, "" */
@@ -255,6 +258,7 @@ static void poll_fartd(struct ctx *c, double now)
 /* ----------------------------------------------------- SET, link mode */
 
 static size_t read_small(const char *path, char *buf, size_t len);
+static size_t read_whole(const char *path, char *buf, size_t len);
 static void ft_read(struct ctx *c);
 static int spawn(const char *cmd);
 static bool set_power(struct ctx *c, int idx, bool overlay, double now);
@@ -345,7 +349,7 @@ static enum fu_net_cmd net_apply(struct ctx *c, double now)
 static int radio_save_all(struct ctx *c, double center, double corr,
                           unsigned profile, int pa_allow, const char *backend)
 {
-    static char ini[16384];
+    static char ini[FARTD_INI_MAX];
     struct fu_radio r;
     char b[2048];
     struct fu_event e;
@@ -756,11 +760,11 @@ static bool set_power(struct ctx *c, int idx, bool overlay, double now)
  */
 static void set_callsign(struct ctx *c, const char *call, double now)
 {
-    static char old[16384], text[16600];
+    static char old[FARTD_INI_MAX], text[FARTD_INI_MAX + 256];
     struct fu_event e;
     int rc = -1;
 
-    if (read_small(c->o.fartd_ini, old, sizeof(old)) &&
+    if (read_whole(c->o.fartd_ini, old, sizeof(old)) &&
         fu_ini_set(old, "station", "callsign", call, text, sizeof(text)) == 0)
         rc = write_file_atomic(c->o.fartd_ini, text);
     ev_begin(&e, "callsign_set");
@@ -787,13 +791,13 @@ static void set_callsign(struct ctx *c, const char *call, double now)
  */
 static void set_auth(struct ctx *c, int mode, double now)
 {
-    static char old[16384], text[16600];
+    static char old[FARTD_INI_MAX], text[FARTD_INI_MAX + 256];
     struct fu_event e;
     int rc = -1;
 
     if (mode < 0 || mode >= FU_AUTH_MODES)
         return;
-    if (read_small(c->o.fartd_ini, old, sizeof(old)) &&
+    if (read_whole(c->o.fartd_ini, old, sizeof(old)) &&
         fu_ini_set(old, "auth", "mode", fu_auth_mode[mode], text,
                    sizeof(text)) == 0)
         rc = write_file_atomic(c->o.fartd_ini, text);
@@ -947,13 +951,13 @@ static void key_restore(const char *path)
  */
 static void new_key(struct ctx *c, double now)
 {
-    static char ini[16384];
+    static char ini[FARTD_INI_MAX];
     char path[200], old[220], pub[220], oldpub[230], cmd[600];
     struct fu_event e;
     bool had;
     int rc;
 
-    if (!read_small(c->o.fartd_ini, ini, sizeof(ini)) ||
+    if (!read_whole(c->o.fartd_ini, ini, sizeof(ini)) ||
         !fu_ini_get(ini, "auth", "key", path, sizeof(path)) || !path[0]) {
         fu_app_toast(&c->app, "no [auth] key in fartd.ini", now);
         return;
@@ -1042,7 +1046,7 @@ static void key_action(struct ctx *c, const struct fu_action *a, double now)
  */
 static void set_addr(struct ctx *c, int value, double now)
 {
-    static char old[16384], text[16600];
+    static char old[FARTD_INI_MAX], text[FARTD_INI_MAX + 256];
     char cmd[32], ini[16], sub[24];
     struct fu_event e;
     unsigned was = c->st.addr;
@@ -1066,7 +1070,7 @@ static void set_addr(struct ctx *c, int value, double now)
         /* "0x.... is the address of CALL": a station has it */
         err = strstr(c->reply, "is the address of") ? "a station has it"
                                                     : "fartd refused it";
-    if (!err && read_small(c->o.fartd_ini, old, sizeof(old)) &&
+    if (!err && read_whole(c->o.fartd_ini, old, sizeof(old)) &&
         fu_ini_set(old, "station", "address", ini, text, sizeof(text)) == 0 &&
         write_file_atomic(c->o.fartd_ini, text) != 0)
         fu_app_toast(&c->app, "cannot write fartd.ini", now);
@@ -2180,6 +2184,15 @@ static size_t read_small(const char *path, char *buf, size_t len)
     fclose(f);
     buf[n] = '\0';
     return n;
+}
+
+/* The same for a file that is written back: 0 also when it does not fit,
+ * because a part of it would replace the whole file. */
+static size_t read_whole(const char *path, char *buf, size_t len)
+{
+    size_t n = read_small(path, buf, len);
+
+    return n < len - 1 ? n : 0;
 }
 
 /* pa_allow of the field test configuration: 1, 0, or -1 (no file). */
