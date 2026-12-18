@@ -99,6 +99,9 @@ ROW("@opt{--restart-cmd} 'CMD'",
     "@prog{fartd.service})")
 ROW("@opt{--keygen-cmd} 'CMD'",
     "@prog{fart-keygen} for a new station key, '/opt/fart/bin/fart-keygen'")
+ROW("@opt{--exit-cmd} 'CMD'",
+    "'ESC' on a tab asks, then runs the command and ends the UI, for a menu that started "
+    "it. The command stops @prog{fartd}. Default: none, 'ESC' does nothing there")
 ROW("@opt{--fartd-err-cmd} 'CMD'",
     "the last error line of @prog{fartd}, from 'journalctl -u fartd.service'")
 ROW("@opt{--player} 'CMD'",
