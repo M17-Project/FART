@@ -382,6 +382,69 @@ static void test_aqm_in_mac(void)
 }
 
 /* A bulk job that waits for the medium gives way to interactive. */
+/* Config callback `replaces`: the first byte of the number of an MSDU is
+ * its flow, and a higher number makes a lower one useless. An odd one is
+ * never replaced. */
+static bool cb_replaces(uint8_t pt, const uint8_t *msdu, size_t len,
+                        const uint8_t *old, size_t old_len, bool *flow)
+{
+    uint32_t a = fart_get32(msdu), b = fart_get32(old);
+
+    CHECK_EQ(pt, FART_PT_TEST);
+    CHECK(len >= 4 && old_len >= 4);
+    *flow = a >> 24 == b >> 24;
+    return *flow && a > b && !(b & 1u);
+}
+
+static void test_replaces(void)
+{
+    struct fart_mac_config c = base_cfg(FART_MAC_F_QOS);
+    const unsigned be = FART_MAC_CLASS_BEST_EFFORT;
+    const uint32_t F1 = 1u << 24, F2 = 2u << 24;
+    /* what is left of the queue below, in this order */
+    const uint32_t want[] = { F1 + 8, F2 + 3, F1 + 10, F2 + 4, F1 + 12 };
+    struct rig r;
+
+    c.replaces = cb_replaces;
+    rig_init(&r, &c);
+    open_window(&r, PEER, 1);
+    r.busy = true;
+    steps(&r, 5);
+    CHECK_EQ(send(&r, PEER, F1 + 2, 60, be), 0);
+    CHECK_EQ(send(&r, PEER, F2 + 3, 60, be), 0);
+    CHECK_EQ(fart_mac_queue_len(r.m), 2);
+    CHECK_EQ(send(&r, PEER, F1 + 8, 60, be), 0); /* in place of F1 + 2 */
+    CHECK_EQ(fart_mac_queue_len(r.m), 2);
+    CHECK_EQ(stats(&r).qos_replaced, 1);
+    /* another length, then one for the last of its flow only */
+    CHECK_EQ(send(&r, PEER, F1 + 10, 61, be), 0);
+    CHECK_EQ(send(&r, PEER, F2 + 4, 60, be), 0); /* F2 + 3 is odd */
+    size_t n = fart_mac_queue_len(r.m);
+    CHECK_EQ(send(&r, PEER, F1 + 12, 60, be), 0);  /* F1 + 10 is longer */
+    CHECK_EQ(fart_mac_queue_len(r.m), n + 1);
+    CHECK_EQ(send(&r, THIRD, F1 + 14, 60, be), 0); /* another station */
+    CHECK_EQ(fart_mac_queue_len(r.m), n + 2);
+    CHECK_EQ(stats(&r).qos_replaced, 1);
+    CHECK_EQ(send(&r, THIRD, F1 + 16, 60, be), 0);
+    CHECK_EQ(fart_mac_queue_len(r.m), n + 2);
+    CHECK_EQ(stats(&r).qos_replaced, 2);
+    /* on air in the order of the queue */
+    int k0 = r.ntx;
+    size_t k = 0;
+    r.busy = false;
+    run_to_ba_req(&r, 4000);
+    for (int i = k0; i < r.ntx && k < 5; i++)
+        if (r.log[i].type == FART_FT_DATA && r.log[i].msdu == want[k])
+            k++;
+    CHECK_EQ(k, 5);
+    /* they wait for the BLOCK_ACK now and may have to go out again */
+    n = fart_mac_queue_len(r.m);
+    CHECK_EQ(send(&r, PEER, F1 + 18, 60, be), 0);
+    CHECK_EQ(fart_mac_queue_len(r.m), n + 1);
+    CHECK_EQ(stats(&r).qos_replaced, 2);
+    fart_mac_destroy(r.m);
+}
+
 static void test_preempt(void)
 {
     struct fart_mac_config c = base_cfg(FART_MAC_F_QOS);
@@ -804,6 +867,7 @@ int main(void)
     RUN(test_pushout);
     RUN(test_codel);
     RUN(test_aqm_in_mac);
+    RUN(test_replaces);
     RUN(test_preempt);
     RUN(test_agg_cap);
     RUN(test_share_cap);

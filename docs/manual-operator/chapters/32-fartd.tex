@@ -101,6 +101,13 @@ ones, so the flow also waits until none of its best effort datagrams is left in 
 that was demoted on a 25\,kHz profile thus gets its class back when the station changes to a faster
 profile or when the game becomes quieter.
 
+A download over TCP sends many small acknowledgements in the other direction, and on the fast
+profiles each of them costs airtime. With \key{mac.ack_filter} on, which is not the default, a newer
+acknowledgement takes the place of an older one of the same connection that still waits in the
+queue (\field{mac.qos_replaced}). Repeated acknowledgements and those with SACK, data or other
+flags stay as they are, because the sender needs each of them. Datagrams with a compressed header
+also stay as they are.
+
 \section{Busy channel detector}\label{sec:fartd-busy-detector}
 
 This section describes how \prog{fartd} decides that the channel is busy, which

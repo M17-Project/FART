@@ -682,6 +682,14 @@ struct fart_mac_config {
                                      interactive classes above which the
                                      caller may move a flow down
                                      (fart_mac_qos_get()); 0 = 50       */
+    /* Optional: true if the new MSDU makes the waiting MSDU `old` useless
+     * (fartd: a newer TCP acknowledgement). Both have the payload type
+     * `pt` and the same destination. *flow tells if both belong to one
+     * flow. The new one takes the place of `old` in the queue if `old` is
+     * the last waiting MSDU of the flow and has the same length and class,
+     * so the MSDUs of a flow stay in order. */
+    bool (*replaces)(uint8_t pt, const uint8_t *msdu, size_t len,
+                     const uint8_t *old, size_t old_len, bool *flow);
     /* --- PHY profiles of this station and rate selection --- */
     /* The profiles that the receiver of this station decodes, in the
      * order of their ids. With phy_list_n > 0 the HELLO carries them in
@@ -1345,6 +1353,7 @@ struct fart_mac_stats {
     /* --- traffic classes and reverse direction grant --- */
     uint64_t qos_queued[FART_MAC_CLASSES]; /* MSDUs accepted per class   */
     uint64_t qos_aqm_drop;      /* MSDUs dropped by CoDel                */
+    uint64_t qos_replaced;      /* waiting MSDUs replaced by a newer one */
     uint64_t qos_pushout;       /* MSDUs of a lower class dropped for a
                                    higher one on a full queue            */
     uint64_t qos_preempt;       /* jobs given back for a higher class    */
