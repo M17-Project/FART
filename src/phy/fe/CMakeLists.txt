@@ -21,7 +21,8 @@ target_compile_options(fart_fe PRIVATE -Werror=double-promotion
                                        -ffp-contract=off)
 # The filters, the detector kernels and the Viterbi decoder: -O3.
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-  set_source_files_properties(fir.c kernels.c conv.c PROPERTIES COMPILE_FLAGS "-O3")
+  set_source_files_properties(fir.c kernels.c conv.c lburst.c
+                              PROPERTIES COMPILE_FLAGS "-O3")
 endif()
 option(FART_PHY_NO_VECTOR "Use only the portable C detector kernels" OFF)
 if(FART_PHY_NO_VECTOR)
