@@ -13,6 +13,16 @@
  * timer of 50 ms, so that a firmware that stopped is found even when no
  * doorbell comes.
  *
+ * On a quiet channel the timer wakes the station, for IDLE_BLOCKS blocks
+ * at a time: a doorbell costs the A55 a mailbox interrupt, two kernel
+ * workers and the reading of a message, 1000 times a second. The M33 sends
+ * the next one only after the last one is counted in kicks_seen, so recv()
+ * leaves it uncounted and sets the timer to the time at which the last of
+ * the blocks is due, from the clock pair and the usual time of the M33 for
+ * a block (lag_us). A block that is not there by then is waited for with a
+ * doorbell. With traffic every block rings: the samples of a burst must be
+ * at the M33 within tx_cushion_us of the block.
+ *
  * The region is device memory: every access is an aligned 32 or 64 bit
  * load or store (m33_ring.c, W() and the status copy).
  *
@@ -52,6 +62,18 @@
 #define TX_PART      16384u  /* most samples of one TX record            */
 #define TX_MARGIN    48u     /* frames: MARGIN of tx.c of the firmware   */
 #define WAIT_STEP_MS 50
+
+/* The timer of a quiet channel: the first guess of the time from the last
+ * sample of a block to its BLOCK record, and its limits. A block that is
+ * not there yet makes it longer by LAG_UP_US, every other one shorter by
+ * 1 us. */
+#define LAG_START_US 300
+#define LAG_MIN_US   50
+#define LAG_MAX_US   900
+#define LAG_UP_US    40
+/* quiet: no event, no busy block and no burst for that long */
+#define IDLE_AFTER_US 100000
+#define IDLE_BLOCKS   4u      /* blocks of one wake-up then               */
 /* fart_fe_rx_config.block of the receiver on the M33 when the settings
  * leave it at 0: its receive ring holds 65 ms of samples at 125 kS/s, and
  * the default of fart/fe.h (4096 samples) overran it while the receiver
@@ -70,6 +92,9 @@ struct m33_radio {
     float psd[FART_FE_SPECTRUM_N];
     uint32_t up_tail, ev_tail, dn_head, dn_seq;
     uint32_t kicks;
+    int32_t lag_us;               /* the timer: see LAG_START_US          */
+    bool idle;                    /* quiet: the timer wakes the station   */
+    int64_t active_us;            /* the last event, busy block or burst  */
     bool running;                 /* a live run of the firmware          */
     bool reply_due;               /* a run was started (or found) and its
                                      reply has not been read yet          */
@@ -614,18 +639,27 @@ static void keyer_step(struct m33_radio *z)
     *RCTRL(z, rx_hold) = fart_keyer_muted(&z->key) ? 1u : 0u;
 }
 
+/* The next wake-up of the station at the time us (CLOCK_MONOTONIC), and
+ * every WAIT_STEP_MS after it. */
+static void timer_at(struct m33_radio *z, int64_t us)
+{
+    struct itimerspec its = { { 0, WAIT_STEP_MS * 1000000L },
+                              { us / 1000000, us % 1000000 * 1000 } };
+    timerfd_settime(z->tm_fd, TFD_TIMER_ABSTIME, &its, NULL);
+}
+
 static int m33_recv(fart_radio_t *r, struct fart_radio_block *blk)
 {
     struct m33_radio *z = to_m33(r);
     bool row = false;
     int64_t t0 = 0;
+    const uint64_t ev0 = z->st.events;
 
     if (z->asleep) {
         errno = EAGAIN;
         return -1;
     }
     drain_fd(z->ev_fd);
-    drain_fd(z->tm_fd);
     for (;;) {
         if (rpmsg_take(z)) {
             /* the run ended: its reply */
@@ -634,8 +668,11 @@ static int m33_recv(fart_radio_t *r, struct fart_radio_block *blk)
             errno = EIO;
             return -1;
         }
-        *RCTRL(z, kicks_seen) = z->kicks;
-        __sync_synchronize();
+        if (t0 || !z->idle) {
+            /* waiting, or traffic: the next block shall ring */
+            *RCTRL(z, kicks_seen) = z->kicks;
+            __sync_synchronize();
+        }
         const uint32_t head = *RSTAT(z, up_head);
         uint8_t rec[FART_FE_PROTO_RECORD];
         struct fart_fe_rec rd;
@@ -742,7 +779,30 @@ static int m33_recv(fart_radio_t *r, struct fart_radio_block *blk)
                     z->st.block_age_max_us = age;
             }
             *RCTRL(z, up_tail) = z->up_tail;
-            if (*RSTAT(z, up_head) != z->up_tail || *RSTAT(z, ev_head) != z->ev_tail) {
+            const int64_t t = fart_keyer_now_us();
+            if (blk->fe_busy || blk->blanked || z->burst_open || z->keyed || z->unkey_pending ||
+                z->st.events != ev0)
+                z->active_us = t;
+            if (t0)
+                z->lag_us = z->lag_us + LAG_UP_US < LAG_MAX_US ? z->lag_us + LAG_UP_US : LAG_MAX_US;
+            else if (z->lag_us > LAG_MIN_US)
+                z->lag_us--;
+            if (*RSTAT(z, up_head) == z->up_tail && *RSTAT(z, ev_head) == z->ev_tail) {
+                z->idle = t - z->active_us > IDLE_AFTER_US;
+                if (!z->idle) {
+                    *RCTRL(z, kicks_seen) = z->kicks;
+                    __sync_synchronize();
+                    if (*RSTAT(z, up_head) != z->up_tail) {
+                        uint64_t one = 1;
+                        if (write(z->ev_fd, &one, sizeof(one)) < 0) {
+                            /* the counter is set already */
+                        }
+                    }
+                }
+                timer_at(z, !z->idle ? t + WAIT_STEP_MS * 1000 :
+                         frame_us(z, f_end + (uint64_t)IDLE_BLOCKS * z->info.block_len *
+                                     z->decim) + z->lag_us);
+            } else {
                 uint64_t one = 1;
                 if (write(z->ev_fd, &one, sizeof(one)) < 0) {
                     /* the counter is set already */
@@ -777,6 +837,8 @@ static int m33_recv(fart_radio_t *r, struct fart_radio_block *blk)
             errno = EIO;
             return -1;
         }
+        if (t0 == now)
+            continue;       /* once more, with the doorbell on */
         struct pollfd pf = { .fd = z->rpmsg_fd, .events = POLLIN };
         poll(&pf, 1, WAIT_STEP_MS);
     }
@@ -1274,6 +1336,7 @@ fart_radio_t *linht_m33_radio_open(const struct linht_m33_radio_config *cfg, cha
         goto fail;
     }
 
+    z->lag_us = LAG_START_US;
     z->ev_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     z->tm_fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     z->ep_fd = epoll_create1(EPOLL_CLOEXEC);

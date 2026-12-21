@@ -103,6 +103,11 @@ for the start of the records, so it comes early by the move, while the M33 sends
 had sent before the M33 wrote it (a check of the margin, it must stay 0), and `fe_tx_handover_us` the time from the end of
 the block of a tick to the hand-over of its burst.
 
+On a quiet channel, 100 ms after the last event, busy block or burst, `fartd` leaves the last
+doorbell uncounted, so that the M33 sends no more of them, and takes four blocks at a time when
+the clock pair says that they are due. That saves the A55 most of the interrupts and task switches
+that a station which only listens costs. With traffic every block rings again.
+
 RX sleep (`rx_sleep`) works as with `linht-hwd`: the backend ends the live run, so that SAI1, its
 eDMA and the M33 rest, and it starts a new run when the receiver wakes.
 

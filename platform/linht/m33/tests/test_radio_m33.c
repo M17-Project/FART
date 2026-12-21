@@ -36,6 +36,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -103,6 +104,7 @@ static struct {
     atomic_int observes;
     bool obs_armed, obs_bound, obs_due;
     uint32_t obs_burst;
+    atomic_bool quiet;           /* no events, no busy blocks */
 } fw;
 
 static int64_t mono_us(void)
@@ -375,7 +377,7 @@ static void run(void)
                 ev_put(&r, data);
                 ev_seq++;
             }
-            if (k % 8 == 3) {
+            if (k % 8 == 3 && !fw.quiet) {
                 ev_wait = true;
                 ev_block = k;
                 ev_due = k + 2u + (k / 8) % 7;
@@ -385,8 +387,8 @@ static void run(void)
             r.u.block.index = k * L;
             r.u.block.n = L;
             r.u.block.power_db = -100.0f + (float)(k % 7);
-            r.u.block.flags = (uint8_t)((k % 5 == 0 ? FART_FE_BLOCK_BUSY : 0) |
-                                        (k % 8 == 6 ? FART_FE_BLOCK_LAG : 0) |
+            r.u.block.flags = (uint8_t)((k % 5 == 0 && !fw.quiet ? FART_FE_BLOCK_BUSY : 0) |
+                                        (k % 8 == 6 && !fw.quiet ? FART_FE_BLOCK_LAG : 0) |
                                         (FW_CTRL->rx_hold ? FART_FE_BLOCK_BLANKED : 0));
             if (fw.set_flags & FART_FE_SET_SAMPLES) {
                 /* the samples: k + i j */
@@ -968,6 +970,39 @@ int main(void)
 
     CHECK(linht_m33_radio_get_stats(r, &st) == 0 && st.state == LINHT_M33_LIVE,
           "awake: state %u", st.state);
+
+    /* A quiet channel: the station waits on the fd as fartd does. The timer
+     * wakes it for several blocks at a time, so there is a doorbell only for
+     * a block that comes late, and no block is lost. With traffic the
+     * doorbell is on again: it rings each time the station has waited. */
+    {
+        fart_sample_t next = b.sample_index + L;
+        uint64_t bells[3];
+        fw.quiet = true;
+        for (int part = 0; part < 3; part++) {
+            int wrong = 0;
+            if (part == 2)
+                fw.quiet = false;
+            /* 0: until it is quiet, 1: quiet, 2: traffic */
+            for (int i = 0; i < (part == 1 ? 1000 : 300); i++) {
+                struct pollfd pf = { .fd = fart_radio_fd(r), .events = POLLIN };
+                if (poll(&pf, 1, 1000) != 1 || block(r, &b, false) != 0 ||
+                    b.sample_index != next)
+                    wrong++;
+                next = b.sample_index + L;
+            }
+            CHECK(!wrong, "part %d: %d blocks missing", part, wrong);
+            linht_m33_radio_get_stats(r, &st);
+            bells[part] = st.doorbells;
+        }
+        CHECK(bells[1] - bells[0] < 500, "quiet: %llu doorbells for 1000 blocks",
+              (unsigned long long)(bells[1] - bells[0]));
+        CHECK(bells[2] - bells[1] > 10, "traffic: %llu doorbells for 300 blocks",
+              (unsigned long long)(bells[2] - bells[1]));
+        printf("radio_m33: doorbells quiet %llu of 1000, traffic %llu of 300\n",
+               (unsigned long long)(bells[1] - bells[0]),
+               (unsigned long long)(bells[2] - bells[1]));
+    }
     fart_radio_close(r);
     const int64_t closed_us = mono_us();
     CHECK(FW_CTRL->stop == 1 && FW_STP->state == LINHT_M33_DONE && rf.closed,
