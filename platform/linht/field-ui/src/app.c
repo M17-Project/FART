@@ -1531,7 +1531,9 @@ static void run_open(struct fu_app *a, enum fu_screen back)
 /* Keys that work on every main screen. */
 /*
  * The only keys that work on every main screen: P1 and P2 (KEY_LEFT,
- * KEY_RIGHT) step through the tabs. No hidden shortcuts on the digits,
+ * KEY_RIGHT) step through the tabs, and ESC on a tab ends the UI after a
+ * question when there is a program to go back to (--exit-cmd). No hidden
+ * shortcuts on the digits,
  * "*", "#" or "0" (UX.md): every action has its place in a menu, and the
  * transmitter follows the PTT only.
  */
@@ -1540,8 +1542,16 @@ static bool global_key(struct fu_app *a, const struct fu_station *st,
 {
     enum fu_screen t = fu_screen_tab(a, a->screen);
 
-    (void)st; (void)now; (void)act;
+    (void)st; (void)act;
     switch (k) {
+    case FK_ESC:
+        if (!a->can_exit || a->screen >= FS_NTABS)
+            return false;
+        if (test_running(a) || a->ft_active || a->pa_active)
+            fu_app_toast(a, "stop the test first", now);
+        else
+            confirm_open(a, CF_EXIT);
+        return true;
     case FK_LEFT:
         go_tab(a, (enum fu_screen)((t + FS_NTABS - 1) % FS_NTABS));
         return true;
@@ -2933,6 +2943,9 @@ bool fu_app_key(struct fu_app *a, const struct fu_station *st,
             break;
         case CF_NEW_KEY:
             act->type = FA_NEW_KEY;
+            break;
+        case CF_EXIT:
+            act->type = FA_EXIT;
             break;
         }
         return true;

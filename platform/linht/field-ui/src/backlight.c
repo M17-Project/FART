@@ -90,6 +90,25 @@ static int out_set(const struct fu_pwm_out *o, bool on)
     return 0;
 }
 
+bool fu_backlight_dark(const struct fu_backlight *b)
+{
+    const struct fu_pwm_out *o = &b->out[FU_BL_LCD];
+    char path[PATH_MAX];
+    long long duty = -1;
+    FILE *f;
+
+    if (!o->chip[0])
+        return false;
+    snprintf(path, sizeof(path), "%s/pwm%d/duty_cycle", o->chip, o->channel);
+    f = fopen(path, "r");
+    if (!f)
+        return false;
+    if (fscanf(f, "%lld", &duty) != 1)
+        duty = -1;
+    fclose(f);
+    return duty == 0;
+}
+
 int fu_backlight_set(struct fu_backlight *b, bool on)
 {
     int rc = 0;
