@@ -1813,11 +1813,17 @@ static void lan_start(struct fd_station *st)
 /* The MAC may transmit when no inhibit is active. After "tx off" the
  * operator switch is off, but the LEAVE frames of a client still go out
  * (fd_station_leave_step()). */
+/* may the MAC send: the operator switch (or the LEAVE of "tx off"), and
+ * no inhibit */
+static bool tx_allowed(const struct fd_station *st)
+{
+    return (st->tx_enable || st->leave_until) && !st->idle_inhibit &&
+           !st->temp_inhibit && !st->scan_on;
+}
+
 void fd_station_tx_gate(struct fd_station *st)
 {
-    fart_mac_set_tx_enable(st->mac, (st->tx_enable || st->leave_until) &&
-                                    !st->idle_inhibit && !st->temp_inhibit &&
-                                    !st->scan_on);
+    fart_mac_set_tx_enable(st->mac, tx_allowed(st));
 }
 
 const char *fd_station_tx_inhibit_reason(const struct fd_station *st)
@@ -2823,6 +2829,12 @@ int fd_station_run(struct fd_station *st)
         }
         if (leaving && st->rx_asleep)
             break; /* nothing on air, nothing to receive */
+        /* The transmitter is off: no LEAVE frame can go out, and waiting
+         * for them until the time limit of a stop (3 s) only holds up the
+         * exit. */
+        if (leaving && !tx_allowed(st) && !st->burst_active &&
+            !st->tx_done_pending && !st->tx_done_wait)
+            break;
         if (leaving && !st->burst_active && !st->tx_done_pending &&
             !st->tx_done_wait &&
             (fart_mac_idle(st->mac) || st->now >= leave_until))

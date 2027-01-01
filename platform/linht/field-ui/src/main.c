@@ -3288,15 +3288,9 @@ int main(int argc, char **argv)
         double now = mono();
         struct fu_event e;
         poll_fartd(&c, now);
-        /* the CPU load needs two samples: the first one now */
-        {
-            static char ps[4096];
-
-            if (o->proc_stat[0] && read_small(o->proc_stat, ps, sizeof(ps))) {
-                fu_cpu_update(&c.cpu, ps);
-                usleep(200000);
-            }
-        }
+        /* The CPU load needs two samples: field_read() takes the first
+         * one, the load shows from the next poll on ("--" until then).
+         * No wait for it here, the first frame comes sooner. */
         field_read(&c);
         load_profiles(&c);
         {

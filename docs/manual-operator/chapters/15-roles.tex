@@ -140,6 +140,9 @@ The log names the time (\val{transmitter off: LEAVE to the hotspot first, at mos
 result, and \field{safety.leave_sent} and \field{safety.leave_cut} count both outcomes. A \cmd{tx on}
 before the last copy gives up the remaining copies, so that a late copy cannot end the next
 association. A peer and a hotspot have no lease to end and switch the transmitter off at once.
+A stop of \prog{fartd} (SIGTERM, as systemd and the field UI of the LinHT stop it) sends the LEAVE
+frames too, within its 3\,s. With the transmitter already off, none of them can go out, and
+\prog{fartd} exits at once.
 
 \subsection{Hotspot}
 

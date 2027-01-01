@@ -9,7 +9,7 @@
 # clock times: in free-run mode the medium runs many times faster than
 # real time with the burst receivers, and the checks race with it.
 #
-#   run_e2e.sh BUILD_DIR basic|saturated|collision|cut|keys|ipclaim|hotspotsrc|hotspot|silent|leave|roles|
+#   run_e2e.sh BUILD_DIR basic|saturated|collision|cut|keys|ipclaim|hotspotsrc|hotspot|silent|leave|stopoff|roles|
 #              netsel|runtime|stream|cfo|profile|active|respprof|rate|rategrant|
 #              txbusy|busy|scan|rxsleep|burstlog|keychange|keysteal
 set -u
@@ -1117,6 +1117,29 @@ HELPER
     wait_val H status.hotspot silent H $((T2 + 2))
     check "the hotspot is silent within 2 s" "$(val H status.hotspot)" = silent
     check "it went to sleep twice (tx off, SIGTERM)" "$(val H wake.sleeps)" -eq 2
+    ;;
+stopoff)
+    # SIGTERM with the transmitter off, as the field UI starts fartd: no
+    # LEAVE frame can go out, so fartd exits at once and does not wait
+    # for the time limit of a stop (3 s). On the LinHT that wait held up
+    # every return to the menu. With the transmitter on, the LEAVE copies
+    # still go out first (scenario leave).
+    medium
+    station A 1
+    station B 2
+    wait_time A 4
+    "$FARTCTL" -s "$DIR/A.ctl" tx off >/dev/null || fail "A: tx off"
+    check "the operator switch of A is off" "$(val A status.tx_enable)" -eq 0
+    n0=$(val A mac.tx_mpdu)
+    t0=$(date +%s%N)
+    kill -TERM "$PID_A"
+    wait "$PID_A"
+    rc=$?
+    ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+    check "fartd A exits 0 after SIGTERM" "$rc" -eq 0
+    check "A exits within 1 s with the transmitter off (took $ms ms)" "$ms" -lt 1000
+    n1=$(sed -n 's/.*mpdu tx \([0-9]*\) .*/\1/p' "$DIR/A.log" | tail -n 1)
+    check "A sent nothing on its way out" "$((n1 - n0))" -eq 0
     ;;
 runtime)
     # Control commands for test programs: aggregation and a bounded I/Q
