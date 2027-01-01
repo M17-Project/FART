@@ -425,7 +425,14 @@ finally:
     ft.subprocess.run, ft.shutil.which = _real_run, _real_which
     import shutil as _shs
     _shs.rmtree(_sd, ignore_errors=True)
-snd = ft.Sound(conf, "/tmp", "/nonexistent/ui.conf")
+# Only the queue: Sound() starts its worker when sox is there, and the
+# worker would take tunes out of the queue while it is checked (the test
+# failed now and then on computers with sox, never in CI without it).
+ft.shutil.which = lambda name: None
+try:
+    snd = ft.Sound(conf, "/tmp", "/nonexistent/ui.conf")
+finally:
+    ft.shutil.which = _real_which
 snd.on = True                       # no worker: only the queue
 for k in ("step", "step", "step", "start", "step", "done"):
     snd.play(k)
