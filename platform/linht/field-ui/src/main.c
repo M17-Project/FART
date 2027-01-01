@@ -3338,6 +3338,9 @@ int main(int argc, char **argv)
         net_apply(&c, now);
     }
 
+    /* the first pass draws at once, without waiting for the next poll of
+     * fartd (up to 1 s of a dark display after the start) */
+    bool first_pass = true;
     while (running) {
         double now = mono();
         struct keyctx kc = { &c, now, false };
@@ -3388,7 +3391,8 @@ int main(int argc, char **argv)
             c.side.t_down + FU_PA_HOLD_S < wake)
             wake = c.side.t_down + FU_PA_HOLD_S > now ?
                    c.side.t_down + FU_PA_HOLD_S : now;
-        timeout = wake > now ? (int)((wake - now) * 1000) + 1 : 0;
+        timeout = wake > now && !first_pass ? (int)((wake - now) * 1000) + 1 : 0;
+        first_pass = false;
         if (o->desktop && timeout > 33)
             timeout = 33;
         if (kfd >= 0) {
