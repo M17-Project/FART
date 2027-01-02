@@ -848,6 +848,7 @@ int main(void)
     CHECK(c.ipv4[0] == 10 && c.ipv4[3] == 1 && c.ipv4_prefix == 24);
     CHECK(c.tun && c.configure_if && c.tx_enable && c.hello && c.eifs);
     CHECK(c.qos && c.rdg && !c.qos_agg_cap_ms && !c.qos_target_ms);
+    CHECK(!c.ack_filter);
     CHECK(!c.traffic.on && c.npeers == 0);
     CHECK(fd_config_finish(&c, err, sizeof(err)) == 0);
     CHECK(!strcmp(c.control, "fartd-A.ctl"));
@@ -883,6 +884,8 @@ int main(void)
     CHECK(fd_config_set(&c, "mac", "rdg", "no", err, sizeof(err)) == 0);
     CHECK(fd_config_set(&c, NULL, "qos_agg_cap_ms", "60", err, sizeof(err)) == 0);
     CHECK(!c.qos && !c.rdg && c.qos_agg_cap_ms == 60);
+    CHECK(fd_config_set(&c, NULL, "ack_filter", "yes", err, sizeof(err)) == 0);
+    CHECK(c.ack_filter);
     CHECK(fd_config_set(&c, NULL, "address", "auto", err, sizeof(err)) == 0);
     CHECK(c.address == FART_ADDR_NONE);
     CHECK(c.harq && !c.harq_ir); /* Chase combining on by default */

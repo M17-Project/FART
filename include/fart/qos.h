@@ -128,6 +128,14 @@ struct fart_qos_flows {
 /* Empty table. A zeroed struct is an empty table as well. */
 void fart_qos_flows_init(struct fart_qos_flows *t);
 
+/* True if the datagram `pkt` makes the queued datagram `old` useless: both
+ * are plain TCP acknowledgements of one connection and `pkt` acknowledges
+ * more. Plain: no data, no flag but ACK and PSH, no SACK, no IP fragment
+ * and no ECN mark. A repeated acknowledgement is never useless, the sender
+ * counts them. *flow is set if both belong to one TCP connection. */
+bool fart_qos_ack_replaces(const uint8_t *pkt, size_t len,
+                           const uint8_t *old, size_t old_len, bool *flow);
+
 /* Class (enum fart_mac_class) of the IPv4 or IPv6 datagram `pkt` at the
  * time `now_ms` (any monotonic clock in ms). `mac`: the state of the
  * classes in the MAC (fart_mac_qos_get()), read right before the call;

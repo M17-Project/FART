@@ -176,6 +176,49 @@ static bool parse(const uint8_t *pkt, size_t len, struct pinfo *pi)
     return true;
 }
 
+/* A TCP segment without data that only acknowledges. */
+static bool plain_ack(const uint8_t *pkt, const struct pinfo *pi)
+{
+    const uint8_t *t = pi->l4;
+    size_t hl = (size_t)(t[12] >> 4) * 4u;
+
+    if (pi->frag_first || hl < 20 || hl != pi->l4len)
+        return false;
+    if ((t[12] & 0x0F) || (t[13] & ~0x08u) != 0x10u)
+        return false;
+    if ((pi->v6 ? pkt[1] >> 4 : pkt[1]) & 3u)
+        return false;
+    for (size_t i = 20; i < hl && t[i] != 0;) {
+        if (t[i] == 1) {
+            i++;
+            continue;
+        }
+        if (t[i] == 5 || i + 1 >= hl || t[i + 1] < 2)
+            return false;
+        i += t[i + 1];
+    }
+    return true;
+}
+
+bool fart_qos_ack_replaces(const uint8_t *pkt, size_t len,
+                           const uint8_t *old, size_t old_len, bool *flow)
+{
+    struct pinfo a, b;
+
+    *flow = false;
+    if (!parse(pkt, len, &a) || !parse(old, old_len, &b) ||
+        a.proto != 6 || b.proto != 6 || a.v6 != b.v6 ||
+        !a.l4 || !b.l4 || a.l4len < 20 || b.l4len < 20 ||
+        memcmp(a.l4, b.l4, 4) != 0 ||
+        memcmp(a.src, b.src, sizeof(a.src)) != 0 ||
+        memcmp(a.dst, b.dst, sizeof(a.dst)) != 0)
+        return false;
+    *flow = true;
+    return plain_ack(pkt, &a) && plain_ack(old, &b) &&
+           be32(a.l4 + 4) == be32(b.l4 + 4) &&
+           (int32_t)(be32(a.l4 + 8) - be32(b.l4 + 8)) > 0;
+}
+
 /* ICMPv6 neighbour discovery, MLD, RS, RA and redirect. */
 static bool is_nd(const struct pinfo *pi)
 {
