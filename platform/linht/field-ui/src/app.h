@@ -87,7 +87,8 @@ enum fu_confirm_for { CF_PERF_START, CF_TEST_STOP, CF_PA_LEVEL, CF_TUNE,
                       CF_KEY_TRUST /* the key of the PEER view: verified */,
                       CF_KEY_REPLACE /* the same for a station with a new
                                         key: its old key is denied */,
-                      CF_NEW_KEY /* a new key of this station */ };
+                      CF_NEW_KEY /* a new key of this station */,
+                      CF_EXIT /* ESC on a tab: end the UI */ };
 
 /* Rows of the SET screen. The rows after SR_ROLE belong to a role: Net
  * name, Network, Beacon and Uplink of a hotspot, Network of a client. */
@@ -237,6 +238,7 @@ enum fu_act {
                                 * station (fu_key_cmd()) */
     FA_SET_AUTH,               /* value = index of fu_auth_mode */
     FA_NEW_KEY,                /* a new key pair of this station */
+    FA_EXIT,                   /* link off, the exit command, end */
     FA_SET_ROLE,               /* value = enum fu_role: role.ini, then the
                                 * role command restarts fartd */
     FA_ROLECONF,               /* app.rc_want: role.ini, the restart */
@@ -590,6 +592,7 @@ struct fu_app {
     bool edit_signed;          /* '#' changes the sign */
     enum fu_confirm_for confirm_for;
     enum fu_screen confirm_back;
+    bool can_exit;             /* ESC on a tab ends the UI (--exit-cmd) */
     int ping_count;            /* pings of the PEER view */
     int perf_minutes;
     int mark_no;

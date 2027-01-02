@@ -2052,6 +2052,11 @@ static void screen_confirm(const struct fu_view *v)
         text(2, ly(4), C_TXT, "confirm the new key.");
         text(2, ly(5), C_DIM, "fartd restarts");
         break;
+    case CF_EXIT:
+        text(2, ly(0), C_WARN, "LEAVE FART?");
+        text(2, ly(1), C_TXT, a->link.on ? "The link goes off and" : "Back to the menu,");
+        text(2, ly(2), C_TXT, "fartd stops.");
+        break;
     case CF_PA_UNLOCK:
         text(2, ly(0), C_WARN, "UNLOCK PA, UP TO 3 W");
         text(2, ly(1), C_TXT, "Antenna attached to");

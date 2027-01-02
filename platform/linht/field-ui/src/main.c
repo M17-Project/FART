@@ -81,6 +81,7 @@ struct opts {
     const char *role_cmd;      /* apply a new role.ini: the USB network
                                 * of the role, then the restart of fartd */
     const char *keygen_cmd;    /* fart-keygen (SET, Station key) */
+    const char *exit_cmd;      /* ESC on a tab runs it and ends the UI */
     const char *fartd_err_cmd; /* last error of fartd (one line) */
     const char *cpu_temp;      /* thermal zone of the CPU (millidegrees) */
     const char *proc_stat;     /* CPU load per core */
@@ -115,6 +116,7 @@ struct ctx {
     bool fartd_ok;
     unsigned long set_pid;     /* status.pid of the fartd that got the
                                 * transmitter, HELLO and level of the UI */
+    bool leaving;              /* FA_EXIT: the next pass ends the UI */
     int hello_set;             /* HELLO interval set in fartd: 0 default,
                                 * -1 unknown */
     bool aim_tx;               /* TX switched on for aiming (link off) */
@@ -2706,6 +2708,13 @@ static void do_action(struct ctx *c, const struct fu_action *a, double now)
     case FA_NEW_KEY:
         new_key(c, now);
         break;
+    case FA_EXIT:
+        /* the main loop draws the toast, then ends */
+        link_set(c, false, now);
+        c->app.overlay[0] = '\0';
+        fu_app_toast(&c->app, "stopping FART...", now);
+        c->leaving = true;
+        break;
     case FA_SET_ROLE: {
         struct fu_roleconf rc = c->app.rc;
 
@@ -3011,6 +3020,9 @@ static void usage(FILE *f)
 "                        (/opt/fart/bin/fart-mode role-apply)\n"
 "      --keygen-cmd CMD  fart-keygen, for a new key of the station\n"
 "                        (/opt/fart/bin/fart-keygen)\n"
+"      --exit-cmd CMD    ESC on a tab asks, runs CMD (it stops fartd) and\n"
+"                        ends the UI, for a menu that started it\n"
+"                        (default: none, ESC does nothing there)\n"
 "      --restart-s S     fartd must be back within S seconds, else the\n"
 "                        old settings come back (30)\n"
 "      --fartd-err-cmd CMD  last error line of fartd (journalctl)\n"
@@ -3067,11 +3079,13 @@ int main(int argc, char **argv)
         { "loadavg", 1, 0, 46 }, { "version-file", 1, 0, 47 },
         { "role-ini", 1, 0, 48 }, { "role-cmd", 1, 0, 49 },
         { "m33-shm", 1, 0, 50 }, { "m33-fw", 1, 0, 51 },
+        { "exit-cmd", 1, 0, 52 },
         { "help", 0, 0, 'h' }, { 0, 0, 0, 0 },
     };
     struct opts *o = &c.o;
     char keys[512] = "", *kp = NULL;
     int kfd = -1, opt, shot_no = 0;
+    bool lit = false;
     double next_key = 0;
 
     o->socket = getenv("FART_FIELD_UI_SOCKET") ? getenv("FART_FIELD_UI_SOCKET")
@@ -3193,6 +3207,7 @@ int main(int argc, char **argv)
         case 49: o->role_cmd = optarg; break;
         case 50: o->m33_shm = optarg; break;
         case 51: o->m33_fw = optarg; break;
+        case 52: o->exit_cmd = optarg; break;
         case 'h': usage(stdout); return 0;
         default: usage(stderr); return 2;
         }
@@ -3219,6 +3234,7 @@ int main(int argc, char **argv)
     fu_input_set_guard(on_guard);
     fu_ctl_init(&c.ctl, o->socket);
     fu_app_init(&c.app);
+    c.app.can_exit = o->exit_cmd && o->exit_cmd[0];
     wf_host = wf_host_ops;
     wf_host.user = &c;
     fu_wfa_init(&c.app.wf, &wf_host);
@@ -3579,6 +3595,22 @@ int main(int argc, char **argv)
             if ((!c.app.bl_off || shot) && fu_ui_draw(&v, shot) && shot)
                 fprintf(stderr, "fart-field-ui: screenshot %s\n", shot);
         }
+        /* The menu before this UI can leave the display dark, so that the
+         * change does not flash: lit with the first frame on it. */
+        if (!lit) {
+            lit = true;
+            if (fu_backlight_dark(&c.bl))
+                bl_apply(&c, true);
+        }
+        if (c.leaving) {
+            struct fu_event e;
+            int rc = system(o->exit_cmd);
+
+            ev_begin(&e, "ui_exit");
+            fu_event_bool(&e, "ok", rc == 0);
+            ev_send(&c, &e);
+            break;
+        }
         if (o->screenshot && shot == o->screenshot)
             break;
     }
@@ -3590,7 +3622,9 @@ int main(int argc, char **argv)
     if (c.app.aim)
         aim_set(&c, false, mono());
     fu_tone_stop();
-    if (c.bl.state == 0)
+    if (c.app.can_exit)
+        bl_apply(&c, false);   /* the menu lights it with its first frame */
+    else if (c.bl.state == 0)
         bl_apply(&c, true);    /* else it stays dark for the next program */
     if (!o->no_led)
         fu_led_close();

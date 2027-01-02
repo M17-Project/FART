@@ -65,6 +65,9 @@ int fu_backlight_find(char *out, size_t len, const char *class_dir,
  * missing), or -1 (fu_backlight_set() then does nothing).
  */
 int fu_backlight_open(struct fu_backlight *b, const char *spec);
+/* The display is dark: the program before this one switched it off. A
+ * channel that nobody exported is lit. */
+bool fu_backlight_dark(const struct fu_backlight *b);
 /* Both on (full) or both off: export each channel when needed, period,
  * duty, enable. Returns 0 when every output that was found took it, or
  * -1. */

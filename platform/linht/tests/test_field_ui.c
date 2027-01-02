@@ -656,6 +656,7 @@ static void test_backlight(void)
         put_text(p, "enable", "0");
     }
     CHECK(fu_backlight_set(&b, false) == 0 && b.state == 0);
+    CHECK(fu_backlight_dark(&b));
     for (int i = 0; i < 2; i++) {
         const char *p = i ? kpath : path;
 
@@ -663,6 +664,7 @@ static void test_backlight(void)
               get_num(p, "duty_cycle") == 0 && get_num(p, "enable") == 1);
     }
     CHECK(fu_backlight_set(&b, true) == 0 && b.state == 1);
+    CHECK(!fu_backlight_dark(&b));
     CHECK(get_num(path, "duty_cycle") == FU_BL_PERIOD_NS);
     CHECK(get_num(kpath, "duty_cycle") == FU_BL_PERIOD_NS);
     /* a board without the keypad chip: the display alone */
@@ -3074,6 +3076,27 @@ static void test_auth_app(void)
     CHECK(act.type == FA_NEW_KEY && a.screen == FS_KEY);
     press(&a, &st, FK_ESC, &act);
     CHECK(a.screen == FS_SET);
+    /* ESC on a tab: nothing without a menu, else a question */
+    press(&a, &st, FK_ESC, &act);
+    CHECK(a.screen == FS_SET && act.type == FA_NONE);
+    a.can_exit = true;
+    for (int t = FS_STATUS; t < FS_NTABS; t++) {
+        a.screen = (enum fu_screen)t;
+        press(&a, &st, FK_ESC, &act);
+        CHECK(a.screen == FS_CONFIRM && a.confirm_for == CF_EXIT &&
+              act.type == FA_NONE);
+        press(&a, &st, FK_ESC, &act);
+        CHECK(a.screen == (enum fu_screen)t && act.type == FA_NONE);
+    }
+    press(&a, &st, FK_ESC, &act);
+    press(&a, &st, FK_ENTER, &act);
+    CHECK(act.type == FA_EXIT);
+    a.ft_active = true;                    /* not during a test */
+    press(&a, &st, FK_ESC, &act);
+    CHECK(a.screen == FS_TEST && !strcmp(a.toast, "stop the test first"));
+    a.ft_active = false;
+    a.can_exit = false;
+    a.screen = FS_SET;
     /* while fartd restarts or a test runs: no new key */
     fu_app_toast(&a, "", 0);
     a.ft_active = true;
