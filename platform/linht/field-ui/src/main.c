@@ -3288,15 +3288,9 @@ int main(int argc, char **argv)
         double now = mono();
         struct fu_event e;
         poll_fartd(&c, now);
-        /* the CPU load needs two samples: the first one now */
-        {
-            static char ps[4096];
-
-            if (o->proc_stat[0] && read_small(o->proc_stat, ps, sizeof(ps))) {
-                fu_cpu_update(&c.cpu, ps);
-                usleep(200000);
-            }
-        }
+        /* The CPU load needs two samples: field_read() takes the first
+         * one, the load shows from the next poll on ("--" until then).
+         * No wait for it here, the first frame comes sooner. */
         field_read(&c);
         load_profiles(&c);
         {
@@ -3344,6 +3338,9 @@ int main(int argc, char **argv)
         net_apply(&c, now);
     }
 
+    /* the first pass draws at once, without waiting for the next poll of
+     * fartd (up to 1 s of a dark display after the start) */
+    bool first_pass = true;
     while (running) {
         double now = mono();
         struct keyctx kc = { &c, now, false };
@@ -3394,7 +3391,8 @@ int main(int argc, char **argv)
             c.side.t_down + FU_PA_HOLD_S < wake)
             wake = c.side.t_down + FU_PA_HOLD_S > now ?
                    c.side.t_down + FU_PA_HOLD_S : now;
-        timeout = wake > now ? (int)((wake - now) * 1000) + 1 : 0;
+        timeout = wake > now && !first_pass ? (int)((wake - now) * 1000) + 1 : 0;
+        first_pass = false;
         if (o->desktop && timeout > 33)
             timeout = 33;
         if (kfd >= 0) {
