@@ -108,6 +108,14 @@ target_link_libraries(test_fe_synth fart_phy)
 target_include_directories(test_fe_synth PRIVATE ${PROJECT_SOURCE_DIR}/src/phy)
 add_test(NAME fe_synth COMMAND test_fe_synth)
 
+# Soft bits of the demapper against the plain max-log rule, equal bit for
+# bit, so without fused operations, like the library.
+add_executable(test_fe_soft test_fe_soft.c)
+target_link_libraries(test_fe_soft fart_phy)
+target_include_directories(test_fe_soft PRIVATE ${PROJECT_SOURCE_DIR}/src/phy)
+target_compile_options(test_fe_soft PRIVATE -ffp-contract=off)
+add_test(NAME fe_soft COMMAND test_fe_soft)
+
 # Warm start of the header training of the linear front end: when it
 # trains from the stored channel, trains cold again or forgets it.
 add_executable(test_fe_warm test_fe_warm.c)
