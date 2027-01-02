@@ -20,6 +20,8 @@ A new role of SET writes role.ini and runs the role command (fart-mode
 role-apply on the unit), guarded in the same way: fartd must come back with
 the new role, else the old role.ini comes back and the command runs again.
 
+A change of fartd.ini (here the address) keeps the rest of the file.
+
 usage: test_field_ui_restart.py FART_FIELD_UI_REC
 """
 import concurrent.futures
@@ -50,7 +52,7 @@ class Run:
 
     def __init__(self, ui, keys, fake_args=(), peer=None, ft_running=False,
                  role_cmd=None, role_ini=None, restart_s=30, radio_ini=None,
-                 m33=False):
+                 m33=False, fartd_ini=None):
         self.out = []
         self.d = tempfile.mkdtemp(prefix="fu-restart-")
         d = self.d
@@ -65,6 +67,11 @@ class Run:
         if radio_ini is not None:
             with open(self.radio_ini, "w") as f:
                 f.write(radio_ini)
+        self.fartd_ini = FARTD_INI
+        if fartd_ini is not None:
+            self.fartd_ini = os.path.join(d, "fartd.ini")
+            with open(self.fartd_ini, "w") as f:
+                f.write(fartd_ini)
         # what fart-mode needs for linht-m33: here only when m33
         m33_shm = os.path.join(d, "m33-shm")
         m33_fw = os.path.join(d, "fart-m33.elf")
@@ -98,7 +105,7 @@ class Run:
              "--session", os.path.join(d, "no-session"), "--fallback", self.events,
              "--ping-cmd", os.path.join(DEV, "fake-ping.sh"), "--keys", keys,
              "--radio-ini", self.radio_ini, "--ui-conf", os.path.join(d, "ui.conf"),
-             "--fartd-ini", FARTD_INI, "--link-conf", os.path.join(d, "link.conf"),
+             "--fartd-ini", self.fartd_ini, "--link-conf", os.path.join(d, "link.conf"),
              "--link-state", os.path.join(d, "link"),
              "--link-status", os.path.join(d, "link-status.json"),
              "--link-on-cmd", "true", "--link-off-cmd", "true",
@@ -375,12 +382,31 @@ def backend_no_m33(ui):
     return r
 
 
+def fartd_ini_whole(ui):
+    """SET, Address, automatic: the address line of fartd.ini changes, the
+    rest of the file stays, also behind the first 16 KB (the file of the
+    LinHT has more)."""
+    with open(FARTD_INI) as f:
+        old = f.read().replace("\naddress = auto ", "\naddress = 0x1234 ", 1)
+    r = Run(ui, "right,right,down,enter,down,enter,sleep:1.5", fartd_ini=old).finish()
+    with open(r.fartd_ini) as f:
+        new = f.read()
+    r.check("\naddress = 0x1234 " in old and "\naddress = auto" in new,
+            "the address is automatic")
+
+    def rest(text):
+        return [ln for ln in text.splitlines() if not ln.startswith("address = ")]
+    r.check(rest(new) == rest(old), "the other lines are the same (%d of %d bytes left)" %
+            (len(new), len(old)))
+    return r
+
+
 def main():
     ui = sys.argv[1]
     fails = 0
     scen = (pa_unlock_race, external_restart, after_test, external_tx_on,
             refused_tx_off, role_change, role_restore, client_network, backend_m33,
-            backend_no_m33)
+            backend_no_m33, fartd_ini_whole)
     with concurrent.futures.ThreadPoolExecutor(len(scen)) as ex:
         runs = [(f.__name__, ex.submit(f, ui)) for f in scen]
         for name, fut in runs:
